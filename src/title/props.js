@@ -164,13 +164,12 @@ export function glowPoints(group, list) {
 const TEX_DIR = 'assets/textures/scans/';
 /** 读一组扫描贴图（颜色 + 法线），repeat 米一块。base：网站根目录（打包时可换）；max：缩到最长边几像素 */
 export async function loadScan(base, id, loader = new THREE.TextureLoader(), max = 512) {
-  // 先按路径读；读不到（单文件版从 file:// 打开时浏览器拦掉相对路径）就用主程序已内嵌的同一张贴图（pbr-data.js 的 SURFACE_ASSETS）
-  const read = (k) => loader.loadAsync(`${base}${TEX_DIR}${id}/${k}.jpg`).catch(async (e) => {
-    const { SURFACE_ASSETS } = await import('../render/pbr-data.js');
+  // 先用主程序贴图清单里的同一张（pbr-data.js 的 SURFACE_ASSETS：在线版是带哈希的文件，单文件版是内嵌 data:）；清单里没有才按路径读
+  const { SURFACE_ASSETS } = await import('../render/pbr-data.js');
+  const read = (k) => {
     const url = SURFACE_ASSETS.find((a) => a.id === id)?.maps?.[k];
-    if (!url) throw e;
-    return loader.loadAsync(url);
-  });
+    return loader.loadAsync(url ? (/^(data:|blob:|https?:|\/)/.test(url) ? url : base + url.replace(/^\.\//, '')) : `${base}${TEX_DIR}${id}/${k}.jpg`);
+  };
   const [map, normalMap] = await Promise.all(['color', 'normal'].map((k) => read(k).then((t) => shrinkTex(t, max))));
   map.colorSpace = THREE.SRGBColorSpace;
   for (const t of [map, normalMap]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }

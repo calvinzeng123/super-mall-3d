@@ -19,6 +19,7 @@ import { createRigMaterial } from '../jimao/skins/rig-skin.js';
 import { SQUAD } from '../jimao/squad-roster.js';
 import { litFlare, buildFire, fireStep } from '../jimao/siege-props.js';
 import { loadZombieKit } from '../jimao/zombie-skin.js';
+import { FPS_MODEL_ASSETS } from '../fps/model-data.js';
 import { TITLE_ZOMBIE_TEX, TITLE_PEOPLE, TITLE_FONTS, TITLE_FONT_FAMILIES } from './title-data.js';
 import { TIMELINE, LOGO_AT, MENU_AT, TITLE_START, sampleShot, sceneTime } from './timeline.js';
 import {
@@ -238,7 +239,7 @@ export async function createTitleScene(canvas, { tier = 'auto', onProgress = () 
     loadScan(base, 'garage_concrete', loader, tierId === 'ultra' ? 1024 : 512).then((s) => { tick('读取贴图'); return s; }),
     loadScan(base, 'formed_concrete', loader, tierId === 'ultra' ? 1024 : 512).then((s) => { tick('读取贴图'); return s; }),
     loadZombieKit({ prebaked: TITLE_ZOMBIE_TEX.map((e) => ({ ...e, url: assetURL(base, e.url) })), set: Q.zset, people: TITLE_PEOPLE.map((e) => ({ ...e, url: assetURL(base, e.url) })) }).then((k) => { tick('唤醒尸群'); return k; }).catch((e) => { console.warn('[开场] 丧尸没读到，先不放', e); tick('唤醒尸群'); return null; }),
-    new GLTFLoader().loadAsync(`${base}assets/models/fps/m4a1-mobile.glb`).then((g) => { tick('读取模型'); return g; }).catch((e) => { console.warn('[开场] M4A1 没读到', e); tick('读取模型'); return null; }),
+    new GLTFLoader().loadAsync(assetURL(base, FPS_MODEL_ASSETS.find((a) => a.id === 'm4a1')?.url || './assets/models/fps/m4a1-mobile.glb')).then((g) => { tick('读取模型'); return g; }).catch((e) => { console.warn('[开场] M4A1 没读到', e); tick('读取模型'); return null; }),
     loadTitleFonts(base).then(() => tick('读取字体')).catch((e) => { console.warn('[开场] 字体没读到', e); tick('读取字体'); }),
   ]);
   const scans = { concrete, formed };
