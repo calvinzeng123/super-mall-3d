@@ -324,7 +324,7 @@ export async function createTitleScene(canvas, { tier = 'auto', onProgress = () 
     const hips = new THREE.Group(); hips.position.y = RIG.HIP_Y; body.add(hips); hips.add(mk(parts.pelvis));
     const spine = new THREE.Group(); spine.position.y = 0.1; hips.add(spine); spine.add(mk(parts.torso));
     const head = new THREE.Group(); head.position.y = 0.5; spine.add(head); head.add(mk(parts.head));
-    const aim = new THREE.Group(); aim.position.set(0, 0.42, 0.02); spine.add(aim); aim.add(mk(parts.aim));
+    const aim = new THREE.Group(); aim.position.set(0, 0.42, 0.02); spine.add(aim); const aimMesh = mk(parts.aim); aim.add(aimMesh);
     const legs = [0.092, -0.092].map((x) => { const thigh = new THREE.Group(); thigh.position.set(x, -0.07, 0); hips.add(thigh); thigh.add(mk(parts.thigh)); const shin = new THREE.Group(); shin.position.y = -RIG.THIGH; thigh.add(shin); shin.add(mk(parts.shin)); return { thigh, shin }; });
     root.position.copy(s.p); root.rotation.y = s.yaw; aim.rotation.x = s.aim;
     const L = (a, b, c, d) => { legs[0].thigh.rotation.x = a; legs[0].shin.rotation.x = b; legs[1].thigh.rotation.x = c; legs[1].shin.rotation.x = d; };
@@ -339,13 +339,21 @@ export async function createTitleScene(canvas, { tier = 'auto', onProgress = () 
       L(-1.45, 1.42, 0.15, 1.55); hips.position.y = RIG.SHIN + 0.08; spine.rotation.x = 0.2; head.rotation.x = 0.05; aim.rotation.x = -0.12;
     }
     roof.add(root);
-    return { root, spine, aim, head, hips, s, base: { spine: spine.rotation.x, head: head.rotation.x, hipY: hips.position.y, aimX: aim.rotation.x } };
+    return { root, spine, aim, aimMesh, head, hips, s, base: { spine: spine.rotation.x, head: head.rotation.x, hipY: hips.position.y, aimX: aim.rotation.x } };
   });
   if (m4gltf) {
     // M4A1 在画面里只有几十像素长：贴图缩到 512（1024 的三张要 16 MB 显存）
     const m4 = m4gltf.scene; m4.traverse((o) => { if (o.isMesh) { o.castShadow = true; for (const m of [o.material].flat()) { if (m.emissive) m.emissiveIntensity = 0; m.envMapIntensity = 1.5; if (tierId !== 'ultra') for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) if (m[k]) shrinkTex(m[k], 512); } } });
-    const box = new THREE.Box3().setFromObject(m4), sz = box.getSize(V()), len = Math.max(sz.x, sz.y, sz.z);
-    m4.scale.setScalar(0.9 / len); squad[1].aim.add(m4);
+    // 真枪顶替人形自带的那支方块步枪：手臂换成游戏联机用的「只有手、不带枪」的步枪姿势，
+    // 真枪摆到原来那支的位置——模型枪口朝 -Z，转 180° 朝前（+Z）；枪管线 x -0.1，枪口 z 0.8，长 0.82 米，瞄具顶 y 0
+    const w = squad[1], extra = buildParts(w.s.look, { held: true }), arms = extra.held.arms.rifle;
+    const drop = (o) => { if (o?.isBufferGeometry) { if (o !== arms) o.dispose(); } else if (o && typeof o === 'object') Object.values(o).forEach(drop); };
+    drop(extra); w.aimMesh.geometry.dispose(); w.aimMesh.geometry = arms;
+    const gun = new THREE.Group(); gun.add(m4); m4.rotation.y = Math.PI;
+    let box = new THREE.Box3().setFromObject(gun); const k = 0.82 / box.getSize(V()).z; m4.scale.setScalar(k);
+    box = new THREE.Box3().setFromObject(gun); const c = box.getCenter(V());
+    m4.position.set(-0.1 - c.x, 0.005 - box.max.y, 0.8 - box.max.z);
+    w.aim.add(gun);
   }
 
   // ---- 直升机（游戏里的撤离直升机 + 模糊旋翼、短翼）+ 探照灯（真灯 + 体积光柱 + 镜头眩光）
