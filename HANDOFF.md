@@ -1,6 +1,17 @@
 # 交接文档 · 云澜汇园区 3D
 
-> 最后更新：2026-11-27。**线上 Cloudflare Pages：https://yunlan-mall.pages.dev**（项目 `yunlan-mall`，部署 `0f6fc5b7`，提交 `f092a25` 重新打包，入口 `assets/main.3UC477TA.js`，线上入口 JS 的 SHA-256 和本地一致）。**联机服务器（Cloudflare Worker + Durable Object）已上线：`wss://yunlan-mall-rooms.45q6mmm655.workers.dev`**（`cloud/rooms/`，版本 `074a4105`，部署：在 cloud/rooms 里 `CLOUDFLARE_ACCOUNT_ID=… npx wrangler@4.166.0 deploy`；令牌已加 Workers 脚本编辑权限）。这一版是第六轮，见下面「第六轮」一节。
+> 最后更新：2026-11-28。**线上 Cloudflare Pages：https://yunlan-mall.pages.dev**（项目 `yunlan-mall`，提交 `a2e5c19`，入口 `assets/main.3QOFW6MM.js`，线上入口 JS 的 SHA-256 和本地一致）。**联机服务器：`wss://yunlan-mall-rooms.45q6mmm655.workers.dev`**（`cloud/rooms/`，第七轮已重新部署，版本 `a7eb634e`；4 位房间码和 `meta` 消息和旧服务器不兼容，**网站和房间服务器必须一起部署**）。这一版是第七轮，见下面「第七轮」一节。
+
+**第七轮（2026-11-28；全站改名《围城》；npm test 1204/1204；单文件 dist/mall.html 93.9 MB）**：
+- **首页**（`src/title/*`、`scripts/title/bake.mjs`）：进度条读完开场素材 → 实时 Three.js 开场（航拍 → 尸群 → 楼顶机枪 → 直升机 → 标题，约 31 秒）→ 左上毛笔 Logo、左下竖排菜单；小游戏只在「更多玩法」子菜单。旧封面删除。开场素材由 bake.mjs 预烘（`assets/title/`，`bake-stamp.json` 按布局哈希判断要不要重做）。没 WebGL / 出错时用静态主视觉（`assets/title/fallback.jpg`）。开场视频（1080p / 720p）由 `?intro=full` + `scene.setT(t)` 逐帧截图合成。
+  - 开场的 M4A1 和混凝土贴图从主程序素材清单取地址（`FPS_MODEL_ASSETS`、`SURFACE_ASSETS`），在线版是带哈希的文件、单文件版是内嵌 data:，**不要再写死 `assets/...` 路径**（在线版不发布原路径，Cloudflare 会回一个 200 的 HTML）。阿哲手里的 M4A1 顶替人形自带的方块步枪（手臂用 `buildParts(look,{held:true}).held.arms.rifle`）。
+  - 单文件版只内嵌低清一档开场丧尸贴图，高清档复用（守住单文件 95 MB 的测试上限）。
+- **影城**（`src/layout/cinema.js`，渲染和导航共用）：入口大堂（售票台、卖品部、检票口、场次屏）、候场区、走廊（每厅入场门 + 出场门）、两个阶梯放映厅（9 排 × 11 座，每排升 0.24 米）。座椅逐把建模、并进楼层合批，实心挡人挡子弹（只挡到椅背高度）。两侧台阶走道是导航里的 `aisle` 坡道，寻路不把它当楼层连接、小地图不画。丧尸围城开局改在 2 号厅银幕前，手摇柄在候场区服务台，卷帘开关仍在西主门。5F 小影城太浅，只放大堂和候场家具。测试 `tests/cinema.test.js`。
+- **破障**（`src/jimao/siege-barriers.js`）：卷帘、防火卷帘、门都是实体，开关、指示灯看得清，开门时屏幕中央提示，联机同步开关。
+- **联机**：手雷由房主校验后生成（≤4 米、≤60 m/s、限频）；远端人形按武器换持枪姿势，蹲、挥刀、换弹、冲刺、救人、投掷都有动作，上身随瞄准俯仰，有脚步和分武器枪声。房间码改 4 位数字（`^[0-9]{4}$`），每 IP 每分钟 10 次 / 15 分钟 30 次加入限流。大厅改成服务器列表式。线上两窗口实测（房间 1472 / 1802 / 1229）：手雷、切刀挥刀、蹲下、开枪闪光两边都看得到。
+- **FPS 手感**：步枪手臂缩到 0.76、左手挪到护木后段；分武器换弹抖动（`reload-feel.js`）；手枪换弹真掉弹匣、空仓拉套筒；榴弹枪真开膛、退壳、装弹。手机按键按 COD 手游重排（布局存档键升到 v2，旧布局会重置）。
+- **HUD 去杂乱**（`src/jimao/hud-layout.js`）：标记分目标 / 拾取 / 敌人三类，只有当前目标在指南针和场景里写名字和距离；弹药箱 15 米内只显示小绿方块；准星附近的标记淡掉，同屏最多 3 个；无线电字幕一行，打完约 3.5 秒（游戏时间）淡掉；统一字号和配色。
+- **已知 / 没做**：联机里主机看客户端手枪的样子只在状态上确认过；真机公网三人还没真人试过。
 
 **第六轮（2026-11-27；合并 `26f417e` polish、`6a08e1d` rifle、`c2df366` cover、`5e6ba5a` mpplay+mp、`a074580` 接线，修复合并 `8e081d7` wf6b/coop、`c87a5ad` wf6b/siege，打包 `f092a25`；npm test 1134/1134）**：
 - **首页**：`src/cover-options.js` 四套封面方案 a/b/c/d，`?cover=` 切换（默认 a）；小游戏（无人机送外卖、夜间潜入）嵌进园区导览（工具栏「小游戏」+ 地图金色标记），枪战 FPS 单独一框（零点突围、丧尸围城、联机（三人））。等用户挑定方案后把默认改掉。
