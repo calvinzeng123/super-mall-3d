@@ -2316,7 +2316,9 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
   // ---- 目标一步步放出来 ----
   function syncStage() {
     const relays = G.game?.run?.relays; if (!relays || !S.mission) return;
-    for (const r of relays) if (r.short) r.short = ''; // 原游戏给每个目标标一个字母（A / B / C 中继）；围城的目标有名字，字母是内部编号的最后一个字，没意义（「拿手摇柄 K」）
+    { let had = false; for (const r of relays) if (r.short) { r.short = ''; had = true; }
+      // 已经画出来的标记（指南针、场景里的）上那个字母也擦掉
+      if (had && typeof document !== 'undefined') for (const b of document.querySelectorAll('.h-cm b, .h-wm b')) if (/^[A-Z0-9]$/.test(b.textContent)) b.textContent = ''; } // 原游戏给每个目标标一个字母（A / B / C 中继）；围城的目标有名字，字母是内部编号的最后一个字，没意义（「拿手摇柄 K」）
     const done = relays.filter((r) => r.cut).length;
     S.mission.objectives.forEach((o, i) => { const k = S.plan.stages[i]?.kind; o.locked = i !== done || (S.genT > 0 && k === 'open') || (S.holdT > 0 && k === 'switch'); o.ghost = k === 'escort' || k === 'sneak' || (k === 'gen' && !!S.plan.mall.fuel && !S.carry); if (o.object) o.object.visible = i <= done || S.plan.stages[i]?.kind === 'card'; }); // 三个储物柜一直看得见（没看值班表也能去开——开错了后果自负）
     if (done <= S.stage) return; // 少了：还没来得及把存档点之前的目标补上（missions.js 的 restoreCheckpoint），等它

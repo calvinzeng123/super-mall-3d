@@ -137,7 +137,7 @@ test('HUD 排版：字号只用 TYPE 那几档、颜色只用 HUD_COLORS；指�
     const at = css.indexOf(`\n${sel}`), rule = css.slice(at, css.indexOf('}', at));
     assert.ok(at >= 0 && /white-space: nowrap/.test(rule), `${sel} 不折行`);
   }
-  assert.match(css, /\.comms-t \{[^}]*-webkit-line-clamp: 2[^}]*text-overflow: ellipsis/, '字幕最多两行，再长才截断（以前一行截断，长指示的后半句看不到）');
+  assert.match(css, /\.comms-t \{[^}]*-webkit-line-clamp: 3[^}]*text-overflow: ellipsis/, '字幕最多三行，再长才截断（以前一行截断，长指示的后半句看不到）');
   assert.match(css, /\.comms\.jm-fade \{ opacity: 0/, '字幕会淡掉');
   assert.match(css, /#ui\.jm-radio \.h-msg \{ translate: 0 -\d+px/, '提示条不和字幕叠');
   assert.match(css, /\.h-cm\.jm-hide \{ display: none/, '指南针上不画别的标记');
