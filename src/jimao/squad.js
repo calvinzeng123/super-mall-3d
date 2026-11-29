@@ -533,7 +533,7 @@ export function createSquad(G, { scene, nav, zombies, siege = null, director = n
 
   function paint() {
     // 结算 / 阵亡页上多一行：队友各打倒了几只
-    for (const row of statRows) { row.hidden = !enabled; row.querySelector('dd').textContent = mates.map((m) => `${m.name} ${m.kills}`).join(' · '); }
+    for (const row of statRows) { row.hidden = !enabled; row.querySelector('dd').textContent = (net.force ? everyone.filter((m) => !m.member?.guest && m.id !== net.local) : mates).map((m) => `${m.label || m.name} ${m.kills}`).join(' · '); } // 联机：列的是另外两个人（自己扮演的那个角色不算「队友」）
     if (!hud) return;
     everyone.forEach((m, i) => {
       const row = hud.children[i]; if (!row) return;

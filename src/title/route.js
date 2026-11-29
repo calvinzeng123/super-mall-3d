@@ -19,11 +19,11 @@ const fz = (o) => Object.freeze(o);
  */
 export const ENTRIES = fz([
   fz({ id: 'siege', label: '丧尸围城（单人）', en: 'CAMPAIGN', mode: 'jimao', query: 'siege=1&autostart=1',
-    desc: '商场失守。从三楼一路杀到公寓楼顶，守住机枪阵地，等直升机落下。' }),
+    desc: '商场失守。从三楼一路杀到住宅楼顶，守住机枪阵地，等直升机落下。' }),
   fz({ id: 'coop', label: '联机 · 三人', en: 'CO-OP', mode: 'jimao', query: 'siege=1&mp=1&autostart=1',
     desc: '建房间，或输房间号加入；中途能进，空位由 AI 队友顶上。' }),
   fz({ id: 'zero', label: '零点突围', en: 'ZERO HOUR', mode: 'jimao', query: 'siege=0&autostart=1',
-    desc: '午夜零点，商场被武装分子劫持。五种随机任务，直升机或装甲车撤离。' }),
+    desc: '午夜零点，商场被武装分子劫持。七种随机任务，直升机或装甲车撤离。' }),
   fz({ id: 'tour', label: '园区漫游', en: 'FREE ROAM', mode: 'tour', query: '',
     desc: '停电之前的云澜：商场、住宅、地铁，随便走走看看。' }),
   fz({ id: 'more', label: '更多玩法', en: 'MORE', desc: '园区里的小游戏：无人机送外卖、夜间潜入。',

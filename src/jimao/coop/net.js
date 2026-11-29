@@ -57,13 +57,14 @@ export function createRoomClient({ url, code, name = '', id = '', want = 'join',
     failT = setInterval(() => { if (opened || welcomed) { clearInterval(failT); return; } if (++ticks >= P.timeout / 1000) fail('offline'); }, 1000);
     // 心跳：平时发文本 ping（运行时直接回，不叫醒房间）；隔一次发一条带时间的 JSON ping，量来回延迟（大厅名单上的「延迟」），量到了报给服务器（meta）
     let beat = 0, told = null, toldAt = 0;
-    const measure = () => { try { ws.send(JSON.stringify({ t: 'ping', c: Date.now() })); } catch { /* */ } };
+    const measure = () => { if (ws.readyState !== 1) return; try { ws.send(JSON.stringify({ t: 'ping', c: Date.now() })); } catch { /* */ } }; // 已经关了的连接不发（进不去的房间：满了 / 没有这个房间，以前这儿报一条错）
     // 连接死没死：每次心跳看一眼多久没收到东西了。页面被冻住（切到后台）回来的那一下不算——定时器自己就晚了，先重新数
     let lastIn = Date.now(), lastBeat = Date.now();
     const dead = () => { if (done) return; done = true; clearInterval(pingT); clearInterval(failT); try { ws.close(4008, 'timeout'); } catch { /* */ } emit('closed', { code: 4008, why: 'timeout' }); };
     ws.onopen = () => { opened = true; lastIn = lastBeat = Date.now(); setTimeout(measure, 300); pingT = setInterval(() => {
       const t = Date.now(); if (t - lastBeat > P.ping * 2.5) lastIn = t; lastBeat = t;
       if (welcomed && t - lastIn > P.dead) { dead(); return; }
+      if (ws.readyState !== 1) return;
       try { if (++beat % 2) ws.send('ping'); else measure(); } catch { /* */ }
     }, P.ping); };
     const onPong = (msg) => {

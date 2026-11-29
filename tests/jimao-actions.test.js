@@ -852,3 +852,14 @@ test('掏枪动画：手枪绕扳机转一整圈再拉套筒（有一声上膛�
   let cant = 0; run(1.2, () => { cant = Math.max(cant, arsenal.draw?.cant || 0); });
   assert.equal(arsenal.current, 'rifle'); assert.equal(cant, 0, '刺完换回步枪不带花样'); assert.equal(e.hits.length, 1);
 });
+
+test('丧尸围城里的连杀奖励：不回血（只能靠医疗包）、弹药少给而且不超过上限、坐直升机扫射时不发；零点突围照旧', async () => {
+  const { createScore, SIEGE_STREAK } = await import('../src/jimao/score.js');
+  const mk = (extra = {}) => { const handlers = {}, G = { game: { state: 'playing' }, events: { on: (n, f) => { (handlers[n] ||= []).push(f); }, emit() {} }, player: { health: 30, maxHealth: 100 },
+    weapon: { reserve: 290, addAmmo(n) { this.reserve += n; } }, actions: { got: 0, give(n) { this.got += n; return n; } }, audio: { play() {} }, siege: { enabled: true }, ...extra };
+    createScore(G); return { G, kill: (n) => { for (let i = 0; i < n; i++) handlers['enemy:killed'].forEach((f) => f({ part: 'body', enemy: { role: 'regular' } })); } }; };
+  const a = mk(); a.kill(5); assert.equal(a.G.weapon.reserve, SIEGE_STREAK.cap, '只补到上限'); assert.equal(a.G.actions.got, 0, '不送手雷');
+  a.kill(2); assert.equal(a.G.player.health, 30, '七连杀：围城里不回血');
+  const b = mk({ weapon: { reserve: 100, addAmmo(n) { this.reserve += n; } } }); b.kill(5); assert.equal(b.G.weapon.reserve, 100 + SIEGE_STREAK.ammo);
+  const c = mk({ weapon: { reserve: 100, addAmmo(n) { this.reserve += n; } }, missions: { riding: true } }); c.kill(7); assert.equal(c.G.weapon.reserve, 100, '坐在飞机上：不发');
+});

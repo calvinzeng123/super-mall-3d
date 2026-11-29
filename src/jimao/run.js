@@ -285,6 +285,8 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   const siegeRoofProps = () => { for (const g of ctx.siegeRoofProps || []) g.visible = !siege?.enabled; };
   siegeRoofProps();
   G.siege = siege; G.zombies = zombies;
+  // 丧尸围城里没有原游戏的「一波一波敌人」，每做完一步弹的「发现敌情 · 南方」是空的（方向也永远是南）：不显示
+  { const baseWarn = G.hud?.warn?.bind(G.hud); if (baseWarn) G.hud.warn = (t, ...r) => (siege?.enabled && /^发现敌情/.test(String(t)) ? undefined : baseWarn(t, ...r)); }
   // 枪的真模型什么时候加载（见上面 loadGuns）：不是丧尸围城、从存档点回来、开局玩了 settle 秒、走到第 stage 步，哪个先到算哪个
   let gunTimer = null;
   if (!siege?.enabled || params.guns === 'now') loadGuns(); // ?guns=now：照旧马上加载（量内存对比用）
@@ -590,6 +592,15 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
     G.warm = { objects: shown.length, textures: MEM.lite ? 0 : textures.size, skipped: MEM.lite ? textures.size : 0, programs: renderer.info.programs?.length || 0 };
   } catch (e) { console.error('[零点突围] 预热着色器出错', e); }
 
+  // 从首页菜单直接开局（跳过了片头）：开场那段任务简报照样念一遍（不然不知道自己在哪、要干什么）；电脑上鼠标还没捕获的提示一句（不然鼠标动了没反应）
+  G.events?.on?.('game:state', (e) => {
+    if (e?.state !== 'playing' || e.prev === 'intro' || e.prev === 'paused' || params.shot) return;
+    setTimeout(() => {
+      if (G.game?.state !== 'playing') return;
+      if (!director.state?.checkpoint && !director.state?.restore && !(coop?.mode === 'client') && J.RADIO?.intro) G.hud?.radio?.(J.RADIO.intro, 4.2);
+      const inp = G.input; if (inp && inp.mode === 'lock' && !inp.locked && !inp.touch) G.hud?.message?.('点一下画面：捕获鼠标后才能转视角、开火', 6);
+    }, 1200);
+  });
   if (lobbyHold && coop && !params.shot) { /* 联机入口：等大厅里开打（主机「开始游戏」/ 客户端收到开局）；标题那一步什么都不跑 */ }
   else if (params.autostart || params.shot) G.game.start({ skipIntro: true });
   // 入场动画：盖在标题菜单上面放一次（自动开局、截图时不放）

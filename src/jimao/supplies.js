@@ -173,7 +173,7 @@ export function createSupplies(G, { scene, ui = null, actions = null, ammo = nul
     restore(snap) {
       if (!snap) return;
       const mul = G.rewardMul || 1; inv.medkit = Math.min(P.medkit.max * mul, snap.medkit | 0); inv.pills = Math.min(P.pills.max * mul, snap.pills | 0);
-      if (actions?.give) { for (const k of ['fire', 'lure']) if (snap[k] > 0) actions.give(snap[k], k); }
+      if (actions?.give) { for (const k of ['fire', 'lure']) if (snap[k] > 0) actions.give(snap[k], k); const have = actions.countOf?.('frag') ?? 0; if ((snap.frag | 0) > have) actions.give(snap.frag - have, 'frag'); } // 手雷也照存档时的还（重开给的那两颗不够数就补上）
       if (snap.smg) G.weapon?.grant?.('smg', { equip: false });
       if (snap.shells >= 0 && G.weapon?.grant?.('launcher', { equip: false })) { const st = G.weapon.launcher.state; st.ammo = Math.min(1, snap.shells); st.reserve = Math.max(0, snap.shells - st.ammo); }
       if (snap.melee && snap.melee !== 'knife') G.weapon?.setMelee?.(snap.melee); // 斧子只给不收

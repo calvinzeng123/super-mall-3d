@@ -171,14 +171,15 @@ ${tokens()}
 .h-wm .jm-arr::before { content: ''; position: absolute; left: 3px; top: 0; border: 4px solid transparent; border-bottom: 7px solid currentColor; border-top: 0; }
 .h-wm.offscreen .jm-arr { display: block; }
 
-/* 无线电字幕：一行（「指挥中心」小字 + 正文，长了截断），几秒后淡掉；提示条和它在同一处，字幕在的时候提示条让到上面一行 */
-.comms { display: flex !important; align-items: baseline; gap: 8px; white-space: nowrap; top: auto !important; bottom: calc(96px + var(--sab)) !important; width: max-content !important; max-width: min(620px, 56vw); padding: 0 10px; border-radius: 3px; background: var(--jm-c-plate); transition: opacity .5s; }
+/* 无线电字幕：最多两行（「指挥中心」小字 + 正文；以前一行截断，长一点的指示后半句看不到），几秒后淡掉；提示条和它在同一处，字幕在的时候提示条让到上面一行 */
+.comms { display: flex !important; align-items: baseline; gap: 8px; white-space: normal; top: auto !important; bottom: calc(96px + var(--sab)) !important; width: max-content !important; max-width: min(720px, 64vw); padding: 0 10px; border-radius: 3px; background: var(--jm-c-plate); transition: opacity .5s; }
 .comms-who { display: inline !important; flex: none; margin: 0 !important; font: 600 var(--jm-t-xs)/1 var(--f-label) !important; letter-spacing: .14em !important; color: var(--jm-c-obj); }
-.comms-t { display: block !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 var(--jm-t-m)/1.7 var(--f-label) !important; padding: 0 !important; background: none !important; }
+.comms-t { display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: normal; font: 500 var(--jm-t-m)/1.5 var(--f-label) !important; padding: 0 !important; background: none !important; }
 .comms.jm-fade { opacity: 0 !important; }
 .h-msg { top: auto !important; bottom: calc(96px + var(--sab)); max-width: min(620px, 56vw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 500 var(--jm-t-s)/1.4 var(--f-label) !important; letter-spacing: .04em !important; text-transform: none !important;
   padding: 3px 10px !important; border-radius: 3px; background: var(--jm-c-plate) !important; transition: opacity .3s, translate .2s; }
-#ui.jm-radio .h-msg { translate: 0 -28px; }
+#ui.jm-radio .h-msg { translate: 0 -50px; }
+@media (orientation: portrait) { .is-touch .comms { max-width: 82vw; } }
 
 /* 弹药：数字收小；「弹药不足 / 换弹 / 耗尽」是一枚小签（不闪） */
 .h-ammo-n { font-size: var(--jm-t-xxl) !important; }

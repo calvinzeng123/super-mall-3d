@@ -124,7 +124,8 @@ export function createAmmoSupply(G, { scene, layout, nav, rng = Math.random, isR
     const siege = !!G.siege?.enabled, chance = siege ? (total() < AMMO.low ? 0.35 : 0.12) : total() < AMMO.low ? 0.9 : 0.55;
     if (e?.pos && rng() < chance) drop(e.pos);
   });
-  G.events.on('objective:done', () => give(G.siege?.enabled ? AMMO.siegeObjective : AMMO.objective, '缴获备用弹匣'));
+  // 丧尸围城开头手上只有刀（步枪还锁着）：不提「缴获备用弹匣」——拿个手摇柄也弹一句弹药 +10，莫名其妙
+  G.events.on('objective:done', () => { if (G.siege?.enabled && G.weapon?.locked?.includes?.('rifle')) return; give(G.siege?.enabled ? AMMO.siegeObjective : AMMO.objective, '缴获备用弹匣'); });
 
   function reset() {
     for (const d of drops) d.model.removeFromParent();

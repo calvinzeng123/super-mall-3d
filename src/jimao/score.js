@@ -11,6 +11,8 @@ export const STREAKS = Object.freeze([
   Object.freeze({ at: 7, id: 'medic', name: '战地急救', line: '生命回满' }),
 ]);
 export const STREAK_CYCLE = 4;
+/** 丧尸围城里的连杀：弹药补给一次给多少、备弹补到多少为止（和 ammo.js 的 AMMO.cap 一样）；「生命回满」不发 */
+export const SIEGE_STREAK = Object.freeze({ ammo: 20, cap: 300 });
 
 /** 连杀到 n 个时给哪个奖励（没有返回 null）：3、5、7，之后 11、15、19… 轮着给 */
 export function streakReward(n) {
@@ -54,6 +56,17 @@ export function createScore(G, { ui = null, onSupply = null } = {}) {
     paint();
   }
   function reward(r) {
+    // 丧尸围城：不回血（只能靠医疗包、止痛药）、弹药紧——连杀不给「生命回满」，弹药补给只补到上限、少给；坐在直升机上扫射时（弹药不限）什么都不发
+    const siege = !!G.siege?.enabled;
+    if (siege && (r.id === 'medic' || G.missions?.riding)) return;
+    if (siege && r.id === 'supply') {
+      const w = G.weapon, room = Math.max(0, SIEGE_STREAK.cap - (w?.reserve | 0)), n = Math.min(SIEGE_STREAK.ammo * (G.rewardMul || 1), room);
+      if (n <= 0) return;
+      try { w?.addAmmo?.(n); } catch { /* */ }
+      if (banner) { banner.innerHTML = `<b>${state.streak} 连杀 · ${r.name}</b><span>备弹 +${n}</span>`; banner.classList.add('on'); bannerT = 3.2; }
+      G.audio?.play?.('objective', { gain: 0.8 }); G.events?.emit?.('streak:reward', { id: r.id, streak: state.streak });
+      return;
+    }
     if (r.id === 'uav') state.uav = r.seconds;
     else if (r.id === 'supply') { try { const k = G.rewardMul || 1; G.weapon?.addAmmo?.(r.ammo * k); G.actions?.give?.(k); onSupply?.(r); } catch { /* 补给失败不影响计分 */ } }
     else if (r.id === 'medic' && G.player) G.player.health = G.player.maxHealth ?? 100;
