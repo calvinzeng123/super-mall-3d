@@ -327,7 +327,7 @@ export function createLobby({ ui, storage = null, params = {}, state, create, jo
       rows.innerHTML = s.roles.map((role, seat) => {
         const p = s.players.find((q) => q.seat === seat), me = seat === s.seat, host = p && seat === s.host;
         const who = p ? `${escape(p.name)}${host ? ' <span class="tag host">房主</span>' : ''}${me ? ' <span class="tag me">你</span>' : ''}` : '<span class="d">电脑队友</span>';
-        const st = !p ? '<span class="st bot">AI 顶替</span>' : host ? '<span class="st ready">房主</span>' : s.started ? '<span class="st ready">战斗中</span>' : p.ready ? '<span class="st ready">已准备</span>' : '<span class="st wait">未准备</span>';
+        const st = !p ? '<span class="st bot">AI 顶替</span>' : host ? '<span class="st ready">房主</span>' : s.started && !s.solo ? '<span class="st ready">战斗中</span>' : p.ready ? '<span class="st ready">已准备</span>' : '<span class="st wait">未准备</span>';
         const ms = me ? (s.rtt ?? p?.ping) : p?.ping;
         return `<tr class="${me ? 'sel' : ''}"><td class="c m d">${seat + 1}</td><td>${escape(role)}</td><td>${who}</td><td>${st}</td>${p ? pingCell(ms) : '<td class="r m d">BOT</td>'}</tr>`;
       }).join('');

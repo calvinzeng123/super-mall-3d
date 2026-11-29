@@ -517,7 +517,9 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
     clearTimeout(C.rejoinT); if (!auto) C.rejoin = 0; // 自己点的加入 / 建房：重连次数重新算
     C.code = code; C.name = name;
     const url = serverUrl({ params, storage });
-    const id = (() => { try { let v = storage?.getItem?.('jimao-mp-id'); if (!v) { v = randomId() + Date.now().toString(36).slice(-4); storage?.setItem?.('jimao-mp-id', v); } return v; } catch { return ''; } })();
+    // 这一页自己的随机 id（只记在内存里）：断线后自动重连时服务器靠它认出「还是这一页」，把半挂着的老连接请走、不多占座位。
+    // 不存到本机：同一个浏览器开两个标签页各算各的（自己开两个窗口试联机很常见，存本机的话第二个窗口会把第一个顶掉）
+    const id = (C.id ||= randomId() + Date.now().toString(36).slice(-4));
     const room = createRoomClient({ url, code, name, id, want, WS });
     C.room = room; lobby?.status('connecting');
     room.on('fail', ({ why }) => { if (C.room !== room) return; C.room = null; if (auto) G.hud?.message?.('连不回房间：接着一个人打（队友由电脑接手）', 3.5); if (why === 'taken') C.taken.add(code); lobby?.status(why === 'offline' ? (url ? 'offline' : 'noserver') : why); emit('fail', { why }); });
