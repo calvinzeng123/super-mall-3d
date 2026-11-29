@@ -35,6 +35,8 @@ export function createCarry(G, { camera, layer = 0, roofGun = null, siege = null
     hmg = createTwinHmg(G, mount, { label: '手持重机枪', cfg: T.gun, base: 0.12 });
     // 立柱、滑座是枪架上的东西：端在手里不要（转台 root 下面直接挂的那几块）
     for (const o of hmg.gun.root.children) if (o.isMesh) o.visible = false;
+    // 两翼的防盾也留在枪架上：端着的时候挡掉左右两大块视野（防盾是摇架下面 x = ±0.5、z = 0.5 的那两组）
+    for (const o of hmg.gun.pitchG.children) if (o.isGroup && Math.abs(Math.abs(o.position.x) - 0.5) < 1e-3 && Math.abs(o.position.z - 0.5) < 1e-3) o.visible = false;
     // 两只手：步枪上握握把的那只右手搬过来（连小臂），右边一只、左边镜像一只
     const src = (G.rifle?.root?.children || []).filter((c) => c.isGroup && c.children[0]?.material?.name === 'glove_fabric')[0] || null;
     if (src) for (const s of [1, -1]) {
