@@ -57,6 +57,7 @@ import { createCoop, holdsForLobby, LOBBY_CSS } from './coop/coop.js';
 import { returnToTitle } from '../title/route.js';
 import { createHome, HOME_CSS } from './home.js';
 import { createCoopRules, RULES_CSS } from './coop/rules.js';
+import { createPerks } from './perk-run.js'; // [perks] 通关技能（第十轮）
 
 /** 标题是四个字（原游戏是两个字）：字号收小、不换行，手机横屏按高度算 */
 const TITLE_CSS = `
@@ -346,6 +347,9 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   // 「返回主菜单」（home.js）：暂停、阵亡、结算页和游戏自己的封面上各一个；联机房间里先确认、退出房间，打到一半先确认进度不存
   const home = createHome(G, { coop, siege, director, exit: () => returnToTitle(window) });
   G.home = home;
+  // [perks] 通关技能（perks.js / perk-run.js）：单人通关丧尸围城后转盘抽一个，下一局起生效；联机、零点突围里不生效。枪的代码通过 G.perks 的 rate / spend / num 读
+  const perks = createPerks(G, { camera, layer: VIEW_LAYER, ui, storage: safeStorage(), params, roofGun, siege, director, coop: () => coop });
+  G.perks = perks;
   // 备用摇杆（touch-stick.js）：Pointer Events 再跟一遍左半边的拇指，原游戏的摇杆这一帧没给出移动时顶上；没按时左下角显示摇杆的位置
   const stick = createTouchStick({ canvas: renderer.domElement, input: G.input, active: () => G.game?.state === 'playing' && !director.riding, root: ui, geometry: () => G.stickGeo?.() });
   async function guarded(name, make) {
@@ -415,6 +419,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       renderer.getDrawingBufferSize(resolution);
       run('input', dt);
       try { stick.apply(); } catch (e) { fail('stick', e, '备用摇杆出错'); }
+      try { perks.pre(dt); } catch (e) { fail('perks', e, '技能出错'); } // [perks] 端着机枪：不能冲刺、不能开镜
       let active = false;
       try { active = G.game.update(dt) !== false && G.game.state !== 'title' && G.game.state !== 'paused'; } catch (e) { fail('game', e, 'game.update 出错'); }
       // 联机（房间里不止一个真人）时暂停只停你自己：丧尸、关卡、队友、手雷照常跑——不然房主一按 Esc / 一切到别的窗口，所有人眼前都定住
@@ -429,13 +434,14 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       if (active) { try { actions.pre(dt); } catch (e) { fail('actions', e, '操作补强出错'); } }
       // 联机：客户端把丧尸、队友摆到主机快照插值好的位置（之后它们的更新只摆姿势）；主机把远程玩家的位置插值好（之后队友按它走）
       if (coop) { try { coop.pre(dt); coopRules?.pre(dt); } catch (e) { fail('coop', e, '联机出错'); } }
-      if (active) { stepPlayer(dt, gap); if (!director.gunActive && !roofGun?.active) run('weapon', dt); }
+      if (active) { stepPlayer(dt, gap); if (!director.gunActive && !roofGun?.active && !perks.carrying) run('weapon', dt); } // [perks] 端着机枪时手里那把枪不更新
       if (world) run('enemies', dt);
       if (running) { try { actions.update(dt); } catch (e) { fail('actions', e, '手雷出错'); } }
       if (running) { try { ammo.update(dt); } catch (e) { fail('ammo', e, '弹药补给出错'); } }
       if (running) { try { pickup.update(dt); } catch (e) { fail('pickup', e, '拿东西的动作出错'); } }
       if (siege && running) { try { siege.update(dt); } catch (e) { fail('siege', e, '丧尸围城出错'); } }
       if (roofGun && running) { try { roofGun.update(dt); } catch (e) { fail('roofgun', e, '楼顶重机枪出错'); } }
+      if (running) { try { perks.update(dt); } catch (e) { fail('perks', e, '技能出错'); } } // [perks] 排在丧尸围城、楼顶机枪后面
       if (supplies && running) { try { supplies.update(dt); } catch (e) { fail('supplies', e, '补给出错'); } }
       if (squad && running) { try { squad.update(dt); } catch (e) { fail('squad', e, '队友出错'); } }
       if (routeDress) { try { routeDress.update(rawDt); } catch (e) { fail('dress', e, '沿途痕迹出错'); } }
@@ -565,7 +571,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
 
   // 设置页重排成整页（settings-page.js）：上面这些行（原游戏的、性能微调、辅助瞄准、键位布局、改键、诊断、队友）都建好以后再搬，存的键、监听都不变
   settingsPage = createSettingsPage(ui.querySelector('.menu') || ui, {
-    menus: G.game.menus, tuning, actions, keybinds, layoutEditor, squad, diag, touch: MOBILE || !!G.input?.touch,
+    menus: G.game.menus, tuning, actions, keybinds, layoutEditor, squad, diag, perks, touch: MOBILE || !!G.input?.touch,
     keyActions: keybinds.available && !MOBILE ? KEY_ACTIONS : null, keyText: (a) => keysFor(G.input.keyMap, a).map(keyLabel).join(' / '),
     defaults: { quality: MOBILE ? 'low' : 'medium', fov: 74, sens: 1, volume: 0.8 },
   });
@@ -613,7 +619,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       bgStop(); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', bgSync);
       for (const f of [drawView, finish]) ctx.afterRender.splice(ctx.afterRender.indexOf(f), 1);
       env.render = baseRender; grade.dispose(); tuning.dispose(); layoutEditor.dispose(); hudLayout.dispose(); keybinds.dispose(); diag.dispose(); stick.dispose();
-      if (gunTimer) clearInterval(gunTimer); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); home.dispose(); settingsPage?.dispose(); coop?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();
+      if (gunTimer) clearInterval(gunTimer); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); perks.dispose(); home.dispose(); settingsPage?.dispose(); coop?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();
     },
   };
 }

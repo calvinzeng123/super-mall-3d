@@ -78,12 +78,14 @@ export function createLauncher(G, { camera, layer = 0, cloneHand = null, V = LAU
   shellRest.copy(shell.position);
   const S = { ammo: W.mag, reserve: W.reserve, cool: 0, ads: 0, adsLin: 0, spread: W.spreadHip, reload: null, lastShot: -9, kick: 0, kickV: 0, flashT: 0, bob: 0, swayX: 0, swayY: 0, sprint: 0, time: 0 };
   const e1 = new THREE.Euler();
+  // [perks] 榴弹三连发：弹仓几发（平时就是 W.mag）、一扣连打时两发隔几秒（perks.js 的 num）
+  const magOf = () => G.perks?.num?.('launcherMag', W.mag) ?? W.mag;
 
   function muzzleWorld(out = new THREE.Vector3()) { root.updateWorldMatrix(true, false); return out.set(...V.muzzle).applyMatrix4(root.matrixWorld); }
   function shoot() {
     const origin = camera.getWorldPosition(new THREE.Vector3()), dir = camera.getWorldDirection(new THREE.Vector3());
     if (!G.actions?.launch?.(origin, dir)) return false;
-    S.ammo--; S.cool = 0.35; S.lastShot = S.time;
+    S.ammo--; S.cool = S.ammo > 0 ? (G.perks?.num?.('launcherGap', 0.35) ?? 0.35) : 0.35; S.lastShot = S.time; // [perks] 弹仓里还有：按连打的间隔
     const muzzle = muzzleWorld();
     G.events?.emit?.('weapon:fire', { origin, dir, muzzle, ads: S.ads, kind: 'launcher' });
     G.fx?.smoke?.(muzzle, { size: 0.35, life: 0.6, color: 0x8a8a84, rise: 0.4 });
@@ -95,14 +97,14 @@ export function createLauncher(G, { camera, layer = 0, cloneHand = null, V = LAU
     return true;
   }
   function startReload() {
-    if (S.reload || S.ammo >= W.mag || S.reserve <= 0) return false;
-    S.reload = { t: 0, in: false, open: false, closed: false };
+    if (S.reload || S.ammo >= magOf() || S.reserve <= 0) return false;
+    S.volley = 0; S.reload = { t: 0, in: false, open: false, closed: false };
     G.events?.emit?.('weapon:reload', { phase: 'start', kind: 'launcher', empty: true });
     return true;
   }
 
   return {
-    root, state: S, spec: W, parts: { tube, body, left, right, shell, nose },
+    root, state: S, spec: W, parts: { tube, body, left, right, shell, nose }, get mag() { return magOf(); },
     muzzleWorld, startReload,
     /** 把推迟的贴图做掉（做过了返回 false） */
     prepare: () => look.dress(),
@@ -116,16 +118,18 @@ export function createLauncher(G, { camera, layer = 0, cloneHand = null, V = LAU
         S.adsLin = clamp01(S.adsLin + (wantAds ? 1 : -1) * W.adsRate * dt);
         if (inp.pressed?.('reload')) startReload();
         if (inp.pressed?.('fire') && S.cool <= 0 && !S.reload && S.sprint < 0.4) {
-          if (S.ammo > 0) shoot(); else if (!startReload()) G.events?.emit?.('weapon:dry', {});
+          if (S.ammo > 0) { if (shoot()) S.volley = magOf() > 1 ? S.ammo : 0; } else if (!startReload()) G.events?.emit?.('weapon:dry', {});
         }
+        // [perks] 榴弹三连发：扣一下，弹仓里剩下的接着打出去
+        else if (S.volley > 0 && S.cool <= 0) { if (!S.reload && S.ammo > 0 && S.sprint < 0.4 && shoot()) S.volley = Math.min(S.volley - 1, S.ammo); else S.volley = 0; }
         if (S.ammo <= 0 && !S.reload && S.reserve > 0 && S.time - S.lastShot > 0.45) startReload();
-      } else S.adsLin = clamp01(S.adsLin - W.adsRate * dt);
+      } else { S.adsLin = clamp01(S.adsLin - W.adsRate * dt); S.volley = 0; }
       let pose = null;
       if (S.reload && !active) S.reload = null; // 换到一半切走：这次不算
       if (S.reload) {
-        const r = S.reload; r.t += dt; const k = r.t / W.reload; pose = breakPose(k);
+        const r = S.reload; r.t += dt * (G.perks?.rate?.('reload', 'launcher') ?? 1); const k = r.t / W.reload; pose = breakPose(k); // [perks] 快手换弹 / 装三发慢一点
         if (!r.open && k >= 0.14) { r.open = true; G.events?.emit?.('weapon:reload', { phase: 'magout', kind: 'launcher' }); }
-        if (!r.in && pose.loaded) { r.in = true; const take = Math.min(W.mag - S.ammo, S.reserve); S.ammo += take; S.reserve -= take; G.events?.emit?.('weapon:reload', { phase: 'magin', kind: 'launcher' }); }
+        if (!r.in && pose.loaded) { r.in = true; const take = Math.min(magOf() - S.ammo, S.reserve); S.ammo += take; S.reserve -= G.perks?.spend?.('launcher', take) ?? take; G.events?.emit?.('weapon:reload', { phase: 'magin', kind: 'launcher' }); }
         if (!r.closed && pose.closed) { r.closed = true; G.events?.emit?.('weapon:reload', { phase: 'bolt', kind: 'launcher' }); }
         if (k >= 1) { S.reload = null; pose = null; G.events?.emit?.('weapon:reload', { phase: 'done', kind: 'launcher' }); }
       }
@@ -168,7 +172,7 @@ export function createLauncher(G, { camera, layer = 0, cloneHand = null, V = LAU
       e1.set(0.09 * S.kick + 0.3 * S.sprint + 0.22 * tilt - S.swayY * 0.6, S.swayX * 0.9 + 0.3 * S.sprint + 0.04 * (1 - S.ads), -0.35 * tilt + S.swayX * 0.4 - 0.12 * S.sprint);
       root.quaternion.setFromEuler(e1);
     },
-    reset() { Object.assign(S, { ammo: W.mag, reserve: W.reserve, cool: 0, ads: 0, adsLin: 0, reload: null, lastShot: -9, kick: 0, kickV: 0, flashT: 0, sprint: 0 }); flash.visible = false; tube.rotation.x = 0; shell.visible = false; nose.visible = false; shell.position.copy(shellRest); shell.rotation.x = 0; },
+    reset() { Object.assign(S, { ammo: magOf(), volley: 0, reserve: W.reserve, cool: 0, ads: 0, adsLin: 0, reload: null, lastShot: -9, kick: 0, kickV: 0, flashT: 0, sprint: 0 }); flash.visible = false; tube.rotation.x = 0; shell.visible = false; nose.visible = false; shell.position.copy(shellRest); shell.rotation.x = 0; },
     /** 捡到榴弹：加 n 发（封顶）。返回实际加了几发 */
     addShells(n) { const b = S.reserve; S.reserve = Math.min(W.reserveMax, S.reserve + n); return S.reserve - b; },
     dispose() { root.removeFromParent(); for (const g of geos) g.dispose(); flashMat.dispose(); noseMat.dispose(); look.dispose(); },

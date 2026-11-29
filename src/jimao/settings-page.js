@@ -15,7 +15,7 @@ export const SETTINGS_CATEGORIES = Object.freeze([
   Object.freeze({ id: 'audio', zh: '声音', en: 'AUDIO', desc: '游戏的总音量。' }),
   Object.freeze({ id: 'controls', zh: '键位', en: 'KEY BINDINGS', desc: '看和改键盘按键；鼠标、手柄、电梯的操作说明。', descRead: '键盘、鼠标、手柄、电梯的操作说明（改键要用电脑）。' }),
   Object.freeze({ id: 'touch', zh: '触屏布局', en: 'TOUCH LAYOUT', desc: '手机、平板上的摇杆、按键和 HUD 摆在哪、多大；触屏操作说明。' }),
-  Object.freeze({ id: 'game', zh: '玩法', en: 'GAMEPLAY', desc: '丧尸围城里的电脑队友。' }),
+  Object.freeze({ id: 'game', zh: '玩法', en: 'GAMEPLAY', desc: '丧尸围城里的电脑队友和通关技能。' }),
   Object.freeze({ id: 'about', zh: '关于', en: 'ABOUT', desc: '这款游戏和用到的素材。' }),
 ]);
 
@@ -288,7 +288,7 @@ export function createSettingsPage(menuRoot, hooks = {}) {
     audio() { setRange('#s-vol', Math.round(defaults.volume * 100)); },
     controls() { hooks.keybinds?.reset?.(); refresh(); },
     touch() { hooks.layoutEditor?.reset?.(); },
-    game() { if (hooks.squad && !hooks.squad.wanted) $('[data-act="jm-squad"]')?.click(); },
+    game() { if (hooks.squad && !hooks.squad.wanted) $('[data-act="jm-squad"]')?.click(); hooks.perks?.enableAll?.(); }, // [perks] 技能的开关全部打开
   };
   let armT = 0;
   function disarm() { armed = false; clearTimeout(armT); resetBtn.classList.remove('armed'); resetBtn.textContent = '恢复默认'; }
