@@ -40,10 +40,11 @@ export const RIFLE_VIEW = Object.freeze({
   // 打空了后半段再往回滚 0.62 弧度（rack，乘 rackW）——照它那把短枪调的。这把有长枪托和一双手臂，照搬（哪怕再回正一些）整把枪都举到
   // 画面正中，枪、弹匣、两只手套盖住三分之一个屏幕、准星周围七成：换弹的两秒多看不见丧尸（用户：「换弹动作太大，会挡住整个屏幕」）。
   // 现在每帧把原游戏那一甩原样抵消掉（update 里），枪从握姿只挪 reloadPose 这么一点：
-  //   p（米，镜头的坐标：x 右、y 上、z 后）往右、往前送，r（弧度：x 枪口抬、y 枪口往左、z 滚转，负的是枪顶往右倒）枪口压低、往右带、枪身侧过来露出弹匣井；
+  //   p（米，镜头的坐标：x 右、y 上、z 后）往右 3 厘米、抬 4 厘米、往前 4 厘米，r（弧度：x 枪口抬、y 枪口往左、z 滚转，负的是枪顶往右倒）枪口压一点、枪身往右倒 0.6 露出弹匣井；
+  //   再往前送枪托就进画面（右下一大块黑），再抬枪口就伸进准星那一块——这组数是在预览台上看着调的（scripts/jimao/gun-studio.html?gun=rifle&pose=reload）。
   //   打空的后半段再加 reloadRack（按空仓挂机钮那一下，乘 rackW）。枪、弹匣、两只手都留在画面右下，准星周围不比平时端着多挡。
   vendorReload: Object.freeze({ p: Object.freeze([-0.03, 0.1, -0.02]), r: Object.freeze([0.46, 0.22, -0.8]), rack: Object.freeze([-0.16, 0, 0.62]) }),
-  reloadPose: Object.freeze({ p: Object.freeze([0.03, 0.03, -0.12]), r: Object.freeze([-0.05, -0.05, -0.4]) }),
+  reloadPose: Object.freeze({ p: Object.freeze([0.03, 0.04, -0.04]), r: Object.freeze([-0.08, 0, -0.6]) }),
   reloadRack: Object.freeze({ p: Object.freeze([0, 0, 0]), r: Object.freeze([0, 0, 0]) }),
   // 后照门的孔：模型上孔半径只有 0.003（实物 2.5 毫米，开镜时一个针眼，看不见准星）——加载时把孔扩到 hole 倍，孔外的圈留到 ring 为止不动（「鬼环」照门）
   aperture: Object.freeze({ mesh: 'RearIronSightGeometry_Sight_2', inner: 0.0031, ring: 0.0075, hole: 1.8 }),
@@ -59,6 +60,7 @@ export const RIFLE_VIEW = Object.freeze({
  * fingers：手指用哪一套（RIFLE_VIEW.fingers 的名字）。
  *   guard 托护木；near 靠近弹匣；mag 抓住弹匣；pouch 到腰间（画面外左下方）；under 新弹匣对准弹匣井；tap 掌根往上拍底座；
  *   seat 拍完手还在弹匣上；catch 手挪到机匣左侧的空仓挂机钮；press 拇指按下去（枪机复进）；off 切枪时左手撤到画面外。
+ * catch / press 的手从下面托上来（握点比按钮低 6 厘米）：枪现在留在画面右下，手贴着机匣侧面的话正好在镜头和枪之间，挡一大块。
  * 打空了不去拉拉机柄：拉机柄在机匣尾巴上、正贴着眼前，手伸过去会挡住大半个画面——按空仓挂机钮（M4 真实的打空换弹也是这么做的）。
  */
 export const HAND_KEYS = Object.freeze({
@@ -69,8 +71,8 @@ export const HAND_KEYS = Object.freeze({
   under: Object.freeze({ at: 'mag', p: [0, -0.085, 0.005], r: [1.57, 0.8, -0.2], fingers: 'hold' }),
   tap: Object.freeze({ at: 'mag', p: [0, -0.1, 0], r: [1.4, 0.8, -0.2], fingers: 'grab' }),
   seat: Object.freeze({ at: 'mag', p: [0, -0.055, 0], r: [1.57, 0.8, -0.2], fingers: 'hold' }),
-  catch: Object.freeze({ at: 'catch', p: [-0.03, -0.03, 0], r: [1.57, 0.8, -0.2], fingers: 'hold' }),
-  press: Object.freeze({ at: 'catch', p: [-0.015, -0.035, 0], r: [1.57, 0.8, 0], fingers: 'hold' }),
+  catch: Object.freeze({ at: 'catch', p: [-0.03, -0.06, 0.01], r: [1.57, 0.8, -0.2], fingers: 'hold' }),
+  press: Object.freeze({ at: 'catch', p: [-0.015, -0.06, 0.01], r: [1.57, 0.8, 0], fingers: 'hold' }),
   off: Object.freeze({ at: 'guard', p: [-0.1, -0.3, 0.2], r: [0.4, 0, 0.5], fingers: 'hold' }),
 });
 
