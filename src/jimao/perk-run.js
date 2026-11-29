@@ -228,6 +228,9 @@ export function createPerks(G, { camera = null, layer = 0, ui = null, storage = 
     const facts = doc.querySelector('.jm-lobby dl.facts'); if (!facts) return;
     const dt = doc.createElement('dt'); dt.textContent = '技能'; const dd = doc.createElement('dd'); dd.className = 'jm-perk-lobby'; dd.textContent = '有其他真人时不生效'; dd.title = PERK_TEXT.coop;
     facts.append(dt, dd); lobbyNote = true;
+    // 大厅底下那一行也写一句（没进房间时右边那一栏看不到上面那条）
+    const foot = doc.querySelector('.jm-lobby .foot');
+    if (foot) { const s = doc.createElement('span'); s.className = 'jm-perk-foot'; s.textContent = '通关技能：联机里不生效'; s.title = PERK_TEXT.coop; foot.insertBefore(s, foot.querySelector('.ver')); }
   }
   let settingsUp = false, uiT = 0;
 
@@ -356,4 +359,6 @@ export const PERKS_CSS = `
 .jm-perk-item.locked label b { color: var(--st-faint, rgba(236, 232, 223, .34)); letter-spacing: .2em; }
 .jm-perk-lock { font: 500 11px/1 var(--st-ui, sans-serif); letter-spacing: .16em; color: var(--st-faint, rgba(236, 232, 223, .34)); white-space: nowrap; }
 .jm-lobby .jm-perk-lobby { color: var(--lb-amber, #d6c35a); }
+.jm-lobby .foot .jm-perk-foot { flex: none; font-size: 11px; letter-spacing: .04em; color: var(--lb-amber, #d6c35a); white-space: nowrap; }
+@media (max-width: 700px), (max-height: 520px) { .jm-lobby .foot .jm-perk-foot { display: none; } }
 `;

@@ -37,10 +37,10 @@ export const PERK_TUNE = Object.freeze({
 export const PERKS = Object.freeze([
   { id: 'rapid', name: '快速射击', icon: 'rapid', line: '步枪射速提高三成' },
   { id: 'reload', name: '快手换弹', icon: 'reload', line: '所有枪换弹快三分之一，动作跟着快' },
-  { id: 'burst', name: '三连发', icon: 'burst', line: '步枪多一档三连发：按 N 切换，一扣三发、弹着更密', key: 'KeyN' },
+  { id: 'burst', name: '三连发', icon: 'burst', line: '步枪多一档三连发（N 键 / 手机「连发」键切换），一扣三发、弹着更密', key: 'KeyN' },
   { id: 'shells', name: '榴弹无限', icon: 'shells', line: '榴弹枪的备弹打不完（还是要装填）' },
   { id: 'volley', name: '榴弹三连发', icon: 'volley', line: '榴弹枪一次装三发，一扣连着打出去' },
-  { id: 'hmg', name: '手持机枪', icon: 'hmg', line: '楼顶的重机枪能卸下来端着扫：按 M 卸下 / 放回，走得慢、不能冲刺', key: 'KeyM' },
+  { id: 'hmg', name: '手持机枪', icon: 'hmg', line: '楼顶的重机枪能卸下来端着扫（M 键 / 手机「机枪」键），走得慢、不能冲刺', key: 'KeyM' },
   { id: 'ammo', name: '弹药无限', icon: 'ammo', line: '步枪、手枪、冲锋枪的备弹打不完（弹匣照样要换）' },
 ].map(Object.freeze));
 export const PERK_IDS = Object.freeze(PERKS.map((p) => p.id));

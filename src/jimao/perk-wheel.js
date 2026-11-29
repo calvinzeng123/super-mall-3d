@@ -40,7 +40,7 @@ export const PERK_ICONS = Object.freeze({
   burst: '<path d="M5 20v-9.5c0-2 .7-3.6 1.8-4.8C7.900 6.900 8.600 8.500 8.600 10.500V20zM10.2 20v-9.500c0-2 .700-3.600 1.800-4.800 1.100 1.200 1.800 2.800 1.800 4.800V20zM15.400 20v-9.500c0-2 .700-3.600 1.800-4.800 1.100 1.200 1.800 2.800 1.800 4.800V20z"/><path d="M4 16.500h16" opacity=".55"/>',
   shells: '<path d="M4.500 20v-9c0-2.500 1.100-4.500 2.800-6 1.700 1.500 2.800 3.500 2.800 6v9z"/><path d="M4.500 16.500h5.600" opacity=".55"/><path d="M13.200 12c0-1.400 1-2.400 2.200-2.400 2.300 0 2.600 4.800 4.900 4.800 1.200 0 2.200-1 2.200-2.400s-1-2.400-2.200-2.400c-2.300 0-2.600 4.800-4.900 4.800-1.200 0-2.200-1-2.200-2.400z"/>',
   volley: '<circle cx="6.500" cy="15.500" r="3.600"/><circle cx="17.500" cy="15.500" r="3.600"/><circle cx="12" cy="7.500" r="3.600"/><path d="M12 11.100v3M9.400 13.400l1.300-1.300M14.600 13.400l-1.300-1.300" opacity=".55"/>',
-  hmg: '<path d="M2.500 9.500h13M2.500 13.500h13"/><rect x="11" y="7.500" width="7" height="8" rx="1"/><path d="M18 9.500h3.500v4H18M14.500 15.500l-2 5M14.500 15.500l3 5M6 7.500v-2M6 15.500v2" /><path d="M2.500 8.200v2.600M2.500 12.200v2.600" stroke-width="2.600"/>',
+  hmg: '<path d="M2.5 10h10.5"/><path d="M2.5 8.4v3.2" stroke-width="2.6"/><rect x="13" y="7.5" width="6.5" height="5" rx="1"/><path d="M19.5 9h2.5v3.5"/><rect x="13.8" y="12.5" width="4" height="4" rx=".6"/><path d="M6.5 10l-2.5 8.5M6.5 10l2.5 8.5"/>',
   ammo: '<path d="M3.500 20v-9c0-2.300.800-4.200 2-5.600 1.200 1.400 2 3.300 2 5.600v9zM9 20v-9c0-2.300.800-4.200 2-5.600 1.200 1.400 2 3.300 2 5.600v9z"/><path d="M3.500 16.500h9.500" opacity=".55"/><path d="M15 13.500c0-1.200.800-2 1.800-2 1.900 0 2.100 4 4 4 1 0 1.800-.800 1.800-2s-.800-2-1.800-2c-1.900 0-2.100 4-4 4-1 0-1.800-.800-1.800-2z"/>',
   lock: '<rect x="5.500" y="10.500" width="13" height="9.500" rx="1.500"/><path d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500"/>',
 });
@@ -54,7 +54,7 @@ export function wheelSvg(perks = PERKS, had = new Set()) {
   let out = `<svg class="jw-svg" viewBox="-100 -100 200 200" aria-hidden="true"><circle r="99" class="jw-rim"/>`;
   perks.forEach((p, i) => {
     const [x0, y0] = pt(i * seg, R), [x1, y1] = pt((i + 1) * seg, R), own = had.has(p.id);
-    out += `<g class="jw-seg${own ? ' had' : ''}${i % 2 ? ' alt' : ''}" data-id="${p.id}"><path d="M0 0L${x0} ${y0}A${R} ${R} 0 0 1 ${x1} ${y1}Z"/>`
+    out += `<g class="jw-seg${own ? ' had' : ''}${n % 2 && i === n - 1 ? ' odd' : i % 2 ? ' alt' : ''}" data-id="${p.id}"><path d="M0 0L${x0} ${y0}A${R} ${R} 0 0 1 ${x1} ${y1}Z"/>`
       + `<g transform="rotate(${((i + 0.5) * seg).toFixed(2)})"><text y="-74" text-anchor="middle">${esc(p.name)}</text>`
       + `<g transform="translate(-11 -64) scale(0.92)" class="jw-gi" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${PERK_ICONS[p.icon] || ''}</g>`
       + (own ? '<text y="-30" text-anchor="middle" class="jw-had">已有</text>' : '') + '</g></g>';
@@ -198,10 +198,11 @@ export const PERK_WHEEL_CSS = `
 .jw-edge { fill: none; stroke: rgba(255, 59, 42, .55); stroke-width: 1.2; }
 .jw-seg path { fill: #a8221a; stroke: #060707; stroke-width: 1.2; }
 .jw-seg.alt path { fill: #17181a; }
+.jw-seg.odd path { fill: #5c1510; }
 .jw-seg text { fill: #fff; font: 700 11.5px/1 var(--jw-ui); letter-spacing: .04em; }
 .jw-seg .jw-gi { stroke: rgba(255, 255, 255, .92); }
 .jw-seg.alt text { fill: #f3d9d4; } .jw-seg.alt .jw-gi { stroke: var(--jw-hot); }
-.jw-seg.had path { fill: #232527; } .jw-seg.had.alt path { fill: #131415; }
+.jw-seg.had path { fill: #232527; } .jw-seg.had.alt path { fill: #131415; } .jw-seg.had.odd path { fill: #1b1c1e; }
 .jw-seg.had text { fill: rgba(236, 232, 223, .34); } .jw-seg.had .jw-gi { stroke: rgba(236, 232, 223, .28); }
 .jw-seg .jw-had { font: 600 6.5px/1 var(--jw-ui); letter-spacing: .2em; fill: rgba(236, 232, 223, .4); }
 .jw-pin { fill: #e9e4d8; stroke: #050505; stroke-width: .8; }
