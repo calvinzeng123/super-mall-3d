@@ -4,7 +4,8 @@
 //   左手托护木 → 换弹时去抓弹匣、拔下来、到腰间换一个、插回去、拍一下底座 →（打空的）去拉拉机柄 → 回到护木；
 //   右手一直握在握把上，开火时食指扣一下；第一枪以后防尘盖弹开；
 //   切枪（arsenal 的放下 / 掏出）：放下时左手先松开往下撤，掏出来时枪先到、左手最后托上护木。
-// 整把枪的位置（腰射、开镜、冲刺、换弹时枪身侧倾、走路晃动、后坐弹簧）原游戏已经在摆，新模型挂在它下面跟着走。
+// 整把枪的位置（腰射、开镜、冲刺、走路晃动、后坐弹簧）原游戏已经在摆，新模型挂在它下面跟着走；
+// 只有换弹时它那一甩（整把枪举到画面正中）不要：update 里每帧抵消掉，换成 RIFLE_VIEW.reloadPose 那个留在右下的小动作。
 // 开镜：后照门的孔和准星尖连成一条线，正对屏幕中心（原游戏开镜时把 sightY 那条线摆到正中）。
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -36,12 +37,16 @@ export const RIFLE_VIEW = Object.freeze({
   tint: 0.62,
   // 准星尖上的荧光点（模型坐标、半径）：停电的时候开镜也找得到准星
   dot: Object.freeze({ at: Object.freeze([-0.0018, 0.1965, -0.8128]), r: 0.0021, color: 0xb6ff7a }),
-  // 换弹时原游戏把枪往左滚 0.8 弧度、枪口抬 0.5 弧度、整枪抬高 0.1 米（照它那把短枪调的）：这把有长枪托，照搬的话枪托和两只手套全挤到镜头跟前。
-  // 回正一点（reloadRoll），整枪往前送、往下放（reloadLift，米），枪口压一点、枪托往右甩出画面（reloadTurn）——换弹时整把枪和弹匣井都在画面里
-  reloadRoll: 0.15, reloadLift: Object.freeze([0, -0.07, -0.16]),
-  // reloadTurn：换弹时再加的转角（x 枪口压低、y 枪口往右回、z 滚转，弧度，乘换弹权重）——原游戏把枪往左甩 0.62 弧度是照它那把短枪调的，
-  // 这把有长枪托，甩过去枪托和右手就扫到镜头跟前，占满半个屏幕
-  reloadTurn: Object.freeze([-0.28, 0.3, 0.25]),
+  // 换弹时枪怎么摆。原游戏换弹时把整把枪（新模型挂在它下面）滚 0.8 弧度、枪口抬 0.46 弧度、抬高 0.1 米（vendorReload，乘它的换弹权重 reloadW），
+  // 打空了后半段再往回滚 0.62 弧度（rack，乘 rackW）——照它那把短枪调的。这把有长枪托和一双手臂，照搬（哪怕再回正一些）整把枪都举到
+  // 画面正中，枪、弹匣、两只手套盖住三分之一个屏幕、准星周围七成：换弹的两秒多看不见丧尸（用户：「换弹动作太大，会挡住整个屏幕」）。
+  // 现在每帧把原游戏那一甩原样抵消掉（update 里），枪从握姿只挪 reloadPose 这么一点：
+  //   p（米，镜头的坐标：x 右、y 上、z 后）往右 3 厘米、抬 4 厘米、往前 4 厘米，r（弧度：x 枪口抬、y 枪口往左、z 滚转，负的是枪顶往右倒）枪口压一点、枪身往右倒 0.6 露出弹匣井；
+  //   再往前送枪托就进画面（右下一大块黑），再抬枪口就伸进准星那一块——这组数是在预览台上看着调的（scripts/jimao/gun-studio.html?gun=rifle&pose=reload）。
+  //   打空的后半段再加 reloadRack（按空仓挂机钮那一下，乘 rackW）。枪、弹匣、两只手都留在画面右下，准星周围不比平时端着多挡。
+  vendorReload: Object.freeze({ p: Object.freeze([-0.03, 0.1, -0.02]), r: Object.freeze([0.46, 0.22, -0.8]), rack: Object.freeze([-0.16, 0, 0.62]) }),
+  reloadPose: Object.freeze({ p: Object.freeze([0.03, 0.04, -0.04]), r: Object.freeze([-0.08, 0, -0.6]) }),
+  reloadRack: Object.freeze({ p: Object.freeze([0, 0, 0]), r: Object.freeze([0, 0, 0]) }),
   // 后照门的孔：模型上孔半径只有 0.003（实物 2.5 毫米，开镜时一个针眼，看不见准星）——加载时把孔扩到 hole 倍，孔外的圈留到 ring 为止不动（「鬼环」照门）
   aperture: Object.freeze({ mesh: 'RearIronSightGeometry_Sight_2', inner: 0.0031, ring: 0.0075, hole: 1.8 }),
   // 左手的定位点（模型坐标）：guard 护木后段（靠近机匣，掌心在护木下面托着——不再盖住护木前段和准星座）、mag 弹匣中段、catch 机匣左侧弹匣井上方的空仓挂机释放钮
@@ -56,6 +61,7 @@ export const RIFLE_VIEW = Object.freeze({
  * fingers：手指用哪一套（RIFLE_VIEW.fingers 的名字）。
  *   guard 托护木；near 靠近弹匣；mag 抓住弹匣；pouch 到腰间（画面外左下方）；under 新弹匣对准弹匣井；tap 掌根往上拍底座；
  *   seat 拍完手还在弹匣上；catch 手挪到机匣左侧的空仓挂机钮；press 拇指按下去（枪机复进）；off 切枪时左手撤到画面外。
+ * catch / press 的手从下面托上来（握点比按钮低 6 厘米）：枪现在留在画面右下，手贴着机匣侧面的话正好在镜头和枪之间，挡一大块。
  * 打空了不去拉拉机柄：拉机柄在机匣尾巴上、正贴着眼前，手伸过去会挡住大半个画面——按空仓挂机钮（M4 真实的打空换弹也是这么做的）。
  */
 export const HAND_KEYS = Object.freeze({
@@ -66,8 +72,8 @@ export const HAND_KEYS = Object.freeze({
   under: Object.freeze({ at: 'mag', p: [0, -0.085, 0.005], r: [1.57, 0.8, -0.2], fingers: 'hold' }),
   tap: Object.freeze({ at: 'mag', p: [0, -0.1, 0], r: [1.4, 0.8, -0.2], fingers: 'grab' }),
   seat: Object.freeze({ at: 'mag', p: [0, -0.055, 0], r: [1.57, 0.8, -0.2], fingers: 'hold' }),
-  catch: Object.freeze({ at: 'catch', p: [-0.03, -0.03, 0], r: [1.57, 0.8, -0.2], fingers: 'hold' }),
-  press: Object.freeze({ at: 'catch', p: [-0.015, -0.035, 0], r: [1.57, 0.8, 0], fingers: 'hold' }),
+  catch: Object.freeze({ at: 'catch', p: [-0.03, -0.06, 0.01], r: [1.57, 0.8, -0.2], fingers: 'hold' }),
+  press: Object.freeze({ at: 'catch', p: [-0.015, -0.06, 0.01], r: [1.57, 0.8, 0], fingers: 'hold' }),
   off: Object.freeze({ at: 'guard', p: [-0.1, -0.3, 0.2], r: [0.4, 0, 0.5], fingers: 'hold' }),
 });
 
@@ -170,7 +176,7 @@ export function createRifleView(rifle, { layer = 0, V = RIFLE_VIEW, KEYS = HAND_
   let origName = null, ready = false, rig = null, holder = null, arms = null, hidden = null, flash = null;
   const own = { geometries: new Set(), materials: new Set(), textures: new Set() };
   const parts = {}, bones = {}, finger = {}, keyFrame = {}, origMuzzle = rifle?.spec ? [...rifle.spec.muzzle] : null, origEject = rifle?.spec ? [...rifle.spec.eject] : null;
-  const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), m1 = new THREE.Matrix4();
+  const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), m1 = new THREE.Matrix4(), mNow = new THREE.Matrix4(), mBase = new THREE.Matrix4(), eul = new THREE.Euler();
   const S = { dust: 0, dustV: 0, shots: 0, lastShot: -9, support: 1 };
   // 左臂：肩、肘、腕；肘往左下外侧弯
   const L = { lenA: 0, lenB: 0, pole: new THREE.Vector3() };
@@ -318,9 +324,20 @@ export function createRifleView(rifle, { layer = 0, V = RIFLE_VIEW, KEYS = HAND_
 
   function update(dt, info = {}) {
     if (!ready) return;
-    const rw = k.reloadW || 0, hip = 1 - Math.max(0, Math.min(1, info.ads || 0)), hs = V.hipShift || [0, 0, 0];
-    const rt = V.reloadTurn || [0, 0, 0];
-    rig.rotation.set(rt[0] * rw, rt[1] * rw, V.reloadRoll * rw + rt[2] * rw); rig.position.set(V.reloadLift[0] * rw + hs[0] * hip, V.reloadLift[1] * rw + hs[1] * hip, V.reloadLift[2] * rw + hs[2] * hip);
+    const rw = k.reloadW || 0, kw = k.rackW || 0, hip = 1 - Math.max(0, Math.min(1, info.ads || 0)), hs = V.hipShift || [0, 0, 0];
+    rig.position.set(hs[0] * hip, hs[1] * hip, hs[2] * hip); rig.quaternion.identity();
+    if (rw > 1e-6 || kw > 1e-6) {
+      // 换弹：原游戏这一帧把枪摆在 mNow（握姿 + 它那一甩）；不算那一甩该在 mBase，再加上我们自己的 reloadPose——
+      // 新枪相对原游戏那个节点 = mNow⁻¹ · mBase · 平时的腰射偏移 · 换弹转角
+      const VR = V.vendorReload, P = V.reloadPose, K = V.reloadRack, e = vm.rotation;
+      mNow.compose(vm.position, vm.quaternion, vm.scale);
+      eul.set(e.x - VR.r[0] * rw - VR.rack[0] * kw, e.y - VR.r[1] * rw - VR.rack[1] * kw, e.z - VR.r[2] * rw - VR.rack[2] * kw, e.order);
+      v1.set(vm.position.x + (P.p[0] - VR.p[0]) * rw + K.p[0] * kw, vm.position.y + (P.p[1] - VR.p[1]) * rw + K.p[1] * kw, vm.position.z + (P.p[2] - VR.p[2]) * rw + K.p[2] * kw);
+      mBase.compose(v1, q1.setFromEuler(eul), vm.scale);
+      eul.set(P.r[0] * rw + K.r[0] * kw, P.r[1] * rw + K.r[1] * kw, P.r[2] * rw + K.r[2] * kw, 'YXZ');
+      m1.compose(rig.position, q2.setFromEuler(eul), v2.set(1, 1, 1));
+      mNow.invert().multiply(mBase).multiply(m1).decompose(rig.position, rig.quaternion, v2);
+    }
     // ---- 左手：换弹时间轴，或者托护木；切枪时撤开 ----
     const rl = k.reload, empty = !!rl?.empty, t = rl ? rl.t : 0;
     const keys = empty ? R.empty : R.tactical, at = rl ? keyAt(keys, t) : { a: 'guard', b: 'guard', k: 0 };
