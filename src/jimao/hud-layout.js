@@ -166,6 +166,8 @@ ${tokens()}
 .h-wm.enemy, .h-wm.hunt { color: var(--jm-c-enemy); }
 .h-wm.enemy.jm-icon i, .h-wm.hunt.jm-icon i { transform: none; border-radius: 50%; left: -3px !important; top: -3px !important; width: 6px !important; height: 6px !important; }
 .h-wm.jm-aim, .h-wm.jm-aim.offscreen { opacity: 0 !important; }
+.h-wm[data-role="target"] { transition: none; }
+.h-wm[data-role="target"].jm-icon { opacity: .85; }
 .h-wm.jm-far { opacity: .6; }
 .h-wm .jm-arr { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; display: none; transform: rotate(var(--jm-a, 0deg)) translateY(-15px); }
 .h-wm .jm-arr::before { content: ''; position: absolute; left: 3px; top: 0; border: 4px solid transparent; border-bottom: 7px solid currentColor; border-top: 0; }
@@ -206,7 +208,10 @@ ${tokens()}
  * aim 准星附近（屏幕短边的这个比例为半径）的标记淡掉；rank 抢名额的先后（目标 → 敌人 → 补给）。
  */
 export const MARKERS = Object.freeze({ max: 3, pickupNear: 15, enemyNear: 40, aim: 0.13, rank: Object.freeze({ objective: 0, enemy: 1, pickup: 2 }) });
-/** 标记的 kind（原游戏 + 我们的 extraMarkers）→ 角色：supply 是补给，enemy / hunt 是敌人，别的都算目标 */
+/**
+ * 标记的 kind（原游戏 + 我们的 extraMarkers）→ 角色：supply 是补给，enemy / hunt 是敌人，别的都算目标。
+ * 还有一种角色 'target'（标记自己带 role，missions.js 直升机清扫时给）：飞机上这一刻看得见、机枪够得着的丧尸——见 planMarkers
+ */
 export function markerRole(kind) { return kind === 'supply' ? 'pickup' : kind === 'enemy' || kind === 'hunt' ? 'enemy' : 'objective'; }
 
 /**
@@ -214,6 +219,9 @@ export function markerRole(kind) { return kind === 'supply' ? 'pickup' : kind ==
  *   { primary 当前目标, compass 上不上指南针, world: 'label' | 'icon' | 'hide', aim 在准星附近（淡掉） }。
  * 当前目标 = 最近的目标类标记（没有目标类时取最近的敌人）：指南针只放它，世界里只有它写名字和距离、贴边时带箭头。
  * 其余只在屏幕里、够近时画一枚小图标；准星附近的淡掉、不占名额；总数不超过 max。纯函数
+ * 'target'（直升机清扫的目标）另算：给进来的都是这一刻看得见、打得着的，屏幕里的每一只都画一枚小红点——不当「当前目标」、不上指南针、不贴边、
+ * 不占 max 的名额、不管多远、准星附近也不淡掉。以前它们算普通敌人：四十米外的不画、同时最多三枚（按远近抢名额，飞机一动就换人）、准星一扫过去就淡掉，
+ * 屏幕上的红点一会儿在这只身上、一会儿在那只身上（用户：「红点在闪」），看得见的十只里九只没有红点
  */
 export function planMarkers(marks, { w, h }, M = MARKERS) {
   let primary = -1;
@@ -224,6 +232,7 @@ export function planMarkers(marks, { w, h }, M = MARKERS) {
   const out = marks.map((m, i) => ({ primary: i === primary, compass: i === primary, world: 'hide', aim: false }));
   const cand = [];
   marks.forEach((m, i) => {
+    if (m.role === 'target') { if (!m.off) out[i].world = 'icon'; return; }
     if (m.near) return;
     if (i !== primary && (m.off || (m.role === 'pickup' && m.d > M.pickupNear) || (m.role === 'enemy' && m.d > M.enemyNear))) return;
     cand.push(i);
@@ -282,26 +291,49 @@ export function createHudLayout(G, ui) {
   const relays = () => { const r = ui.querySelector('.h-relays'), b = r?.querySelector('b'); if (r && b) r.classList.toggle('none', /^0\/0$/.test(b.textContent.trim())); };
   const pos = (el) => { const m = /translate3d\((-?\d+(?:\.\d+)?)px,\s*(-?\d+(?:\.\d+)?)px/.exec(el.style.transform || ''); return m ? [+m[1], +m[2]] : null; };
   // 标记的角色（目标 / 补给 / 敌人）：setMarkers 收到的每一项可以自己带 role（楼顶机枪是绿色的 supply，但那一段它就是目标），没带按 kind 算
-  const hud = G.hud, setMarkers0 = hud?.setMarkers;
+  // 原游戏的 setMarkers 每次把所有标记的元素拆掉重建（直升机清扫时名单一秒变好几回）：新元素身上没有我们的取舍（jm-hide / jm-icon），
+  // 到下一次整理之前（最多三帧）所有标记都照原样画出来——四十来个带字的大标记闪一下。所以重建以后：还在名单里的（按 id 认）把原来的样子、位置接过去，
+  // 新来的先藏着，下一帧一整理再露出来
+  const hud = G.hud, setMarkers0 = hud?.setMarkers, KEEP = ['jm-hide', 'jm-icon', 'jm-aim', 'jm-far', 'offscreen', 'near', 'dim', 'edge'];
+  let dirty = false, targets = false;
   if (setMarkers0) hud.setMarkers = function (list) {
+    const prev = [new Map(), new Map()];
+    [ui.querySelectorAll('.h-marks .h-wm'), ui.querySelectorAll('.h-cmarks .h-cm')].forEach((els, k) => { for (const el of els) if (el.dataset.mid) prev[k].set(el.dataset.mid, el); });
     const r = setMarkers0.call(this, list);
     const cms = ui.querySelectorAll('.h-cmarks .h-cm'), wms = ui.querySelectorAll('.h-marks .h-wm');
-    (list || []).forEach((q, i) => { const role = q.role || markerRole(q.kind || 'relay'); if (cms[i]) cms[i].dataset.role = role; if (wms[i]) wms[i].dataset.role = role; });
+    targets = false;
+    (list || []).forEach((q, i) => {
+      const role = q.role || markerRole(q.kind || 'relay'), id = q.id == null ? '' : String(q.id); if (role === 'target') targets = true;
+      [wms[i], cms[i]].forEach((el, k) => {
+        if (!el) return;
+        el.dataset.role = role; if (id) el.dataset.mid = id;
+        const o = id ? prev[k].get(id) : null;
+        if (!o) { el.classList.add('jm-hide'); return; }
+        for (const c of KEEP) if (o.classList.contains(c)) el.classList.add(c);
+        if (o.style.transform) el.style.transform = o.style.transform;
+        if (o.style.translate) el.style.translate = o.style.translate;
+        const a = o.style.getPropertyValue('--jm-a'); if (a) { el.style.setProperty('--jm-a', a); if (k === 0 && o.querySelector('.jm-arr')) el.insertAdjacentHTML('beforeend', '<u class="jm-arr"></u>'); }
+      });
+    });
+    dirty = true;
     return r;
   };
   const roleOf = (el) => el.dataset.role || markerRole([...el.classList].find((c) => c !== 'h-wm' && c !== 'h-cm' && !c.startsWith('jm-') && !['offscreen', 'near', 'dim', 'edge'].includes(c)));
   function markers() {
     const wms = [...ui.querySelectorAll('.h-marks .h-wm')], cms = [...ui.querySelectorAll('.h-cmarks .h-cm')], marks = [];
     const W = innerWidth, H = innerHeight;
+    dirty = false;
     for (const el of wms) {
-      const p = pos(el) || [-1e4, -1e4];
-      marks.push({ role: roleOf(el), x: p[0], y: p[1], d: parseFloat(el.querySelector('span')?.textContent) || 0, off: el.classList.contains('offscreen'), near: el.classList.contains('near') });
+      const p = pos(el);
+      if (!p) dirty = true; // 刚建的、原游戏还没给它定位：先藏着，下一帧再整理
+      marks.push({ role: roleOf(el), x: p ? p[0] : -1e4, y: p ? p[1] : -1e4, d: parseFloat(el.querySelector('span')?.textContent) || 0, off: el.classList.contains('offscreen') || !p, near: el.classList.contains('near'), unplaced: !p });
     }
     const res = planMarkers(marks, { w: W, h: H });
     // 贴在屏幕边上的目标别压在左上角那一列（小地图、队友、任务栏）和左手开火键上：压着就往下挪到它们下面
     const keep = [...ui.querySelectorAll('.jm-map:not(.off), .jm-squad:not(.off), .h-obj.has, .touch.on .t-fire2')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
     wms.forEach((el, i) => {
       const m = marks[i], q = res[i];
+      if (m.unplaced) { el.classList.add('jm-hide'); if (cms[i]) cms[i].classList.add('jm-hide'); return; }
       el.classList.toggle('jm-hide', q.world === 'hide'); el.classList.toggle('jm-icon', q.world === 'icon'); el.classList.toggle('jm-aim', q.aim);
       el.classList.toggle('jm-far', q.world === 'label' && m.d > 90);
       if (cms[i]) cms[i].classList.toggle('jm-hide', !q.compass);
@@ -348,7 +380,9 @@ export function createHudLayout(G, ui) {
       if (G.input?.touch && !fire2) buildFire2();
       frame++;
       if (frame % 6 === 0) relays();
-      if (frame % 3 === 0) { markers(); mates(); }
+      // 标记：平时三帧整理一次；名单刚换过、或者有直升机清扫的红点（飞机在动，进出屏幕当帧就得跟上）每帧整理
+      if (dirty || targets || frame % 3 === 0) markers();
+      if (frame % 3 === 0) mates();
       radio(Math.min(0.1, Math.max(0, dt || 0)));
     },
     get fire2() { return fire2; },
