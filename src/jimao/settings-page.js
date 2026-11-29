@@ -212,6 +212,7 @@ export function createSettingsPage(menuRoot, hooks = {}) {
     for (const p of menuRoot.querySelectorAll('.panel-b')) p.hidden = p.dataset.pane !== id;
     panes[id].scrollTop = 0; refresh(); paintHead(); markRow(null);
     say(catDesc(id));
+    tabOf(id)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); // 竖屏时分类是横着滑的一条：选中的那个滑进来
     if (focus) { where = 'nav'; tabOf(id)?.focus({ preventScroll: true }); }
   }
   function markRow(r, { focus = false } = {}) {
@@ -401,6 +402,7 @@ export const SETTINGS_CSS = `
 .st-page .st-row button:focus-visible, .st-page .st-row input:focus-visible { outline: 1px solid rgba(255, 255, 255, .55); outline-offset: 2px; }
 /* 说明页（键位说明、触屏操作、关于） */
 .st-page .st-info { margin-top: 26px; }
+.st-page .st-pane > .st-info:first-child { margin-top: 0; }
 .st-page .st-info .keys { margin: 4px 0 0 22px; max-width: 640px; }
 .st-page .st-info .keys > div { padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, .04); }
 .st-page .st-info .keys dt { font: 600 13px/1.4 var(--st-ui); letter-spacing: .1em; color: var(--st-dim); text-transform: none; }
@@ -457,6 +459,9 @@ export const SETTINGS_CSS = `
   .st-page .st-nav .tab[aria-selected="true"]::before { top: auto; right: 0; width: auto; height: 3px; }
   .st-page .row.st-row { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 6px 12px 16px; }
   .st-page .st-row .toggle, .st-page .st-row .btn.small { justify-self: start; }
+  /* 开关、按钮那几行放得下：名字左、控件右，不折成两行 */
+  .st-page .row.st-row:has(> .toggle), .st-page .row.st-row:has(> .btn.small) { grid-template-columns: minmax(0, 1fr) auto; padding-top: 6px; padding-bottom: 6px; }
+  .st-page .row.st-row:has(> .toggle) > .toggle, .st-page .row.st-row:has(> .btn.small) > .btn.small { justify-self: end; }
   .st-page .st-group { padding-left: 16px; }
   .st-page .st-foot { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px calc(12px + var(--sar, 0px)) calc(10px + var(--sab, 0px)) calc(12px + var(--sal, 0px)); }
   .st-page .st-desc { white-space: normal; font-size: 12px; min-height: 2.9em; }
