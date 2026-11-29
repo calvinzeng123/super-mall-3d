@@ -250,6 +250,7 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
     for (const [idx, gen, seat, part] of res.kills) {
       const z = pool[idx]; if (!z?.active || z.gen !== gen || !z.alive) continue;
       z.netKill?.(null, PART_CODES[part] || 'body', seat === C.seat ? null : 'squad');
+      if (seat >= 0 && seat !== C.seat) { const m = squad?.byId(roleOf(seat)); if (m) m.kills++; } // 别人打倒的记在他名下（结算页「队友击倒」）
     }
     // 主机那边死了但这一帧没收到击倒事件（中途加入时）：直接倒下
     for (const [idx, e] of C.mirror.zombies) { const z = pool[idx]; if (z?.active && z.alive && z.gen === e.gen && !e.st.alive) z.netKill?.(null, 'body', 'squad'); }
@@ -354,7 +355,7 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
     }
     if (C.down && p && !director?.riding) { // 坐上飞机了（登机时大家都扶起来了，快照还没跟上）：不再按在地上
       p.pos.copy(C.downPos); p.vel?.set?.(0, 0, 0);
-      if ((C.downSay -= dt) <= 0) { C.downSay = COOP.down; G.hud?.message?.('你倒下了——等队友过来，站到你跟前三秒把你扶起来', COOP.down); }
+      if (G.game?.state === 'playing' && (C.downSay -= dt) <= 0) { C.downSay = COOP.down; G.hud?.message?.('你倒下了——等队友过来，站到你跟前三秒把你扶起来', COOP.down); }
     }
     // 跟上主机的步数（中途加入、主机做完了一步）
     catchUp();
@@ -561,6 +562,7 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
         C.players = cleanPlayers(msg.players); C.host = msg.host ?? C.host;
         const who = clean(msg.name);
         if (msg.ev === 'join') { G.hud?.message?.(`${who} 加入了（扮演${ROLE_NAME[roleOf(msg.seat)] || ''}）`, 3); lobby?.log(`${who} 加入了，扮演${ROLE_NAME[roleOf(msg.seat)] || ''}`); if (C.mode === 'host') C.writer.keyNow(); }
+        if (msg.ev === 'join' || msg.ev === 'leave') C.readyLog.delete(msg.seat); // 座位换人了：上一个人的「准备」不算他的（以前新来的人一进来就被记一条「取消了准备」）
         if (msg.ev === 'leave') { G.hud?.message?.(`${who} 离开了${C.mode === 'host' ? '，由电脑接手' : ''}`, 3); lobby?.log(`${who} 离开了`); C.inputs.delete(msg.seat); C.healAck.delete(msg.seat); }
         if (msg.ev === 'meta') { const p = C.players.find((q) => q.seat === msg.seat), was = C.readyLog.get(msg.seat); if (p && !!p.ready !== !!was) { C.readyLog.set(msg.seat, !!p.ready); if (msg.seat !== C.host) lobby?.log(`${who} ${p.ready ? '准备好了' : '取消了准备'}`); } }
         if (msg.ev === 'name') lobby?.log(`有人改名为 ${who}`);
@@ -657,6 +659,8 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
   const api = {
     get mode() { return C.mode; }, get seat() { return C.seat; }, get host() { return C.host; }, get code() { return C.code; }, get round() { return C.round; },
     get inRoom() { return !!C.room; }, get room() { return C.room; }, get down() { return C.down; }, get started() { return C.started; },
+    /** 客户端：倒着的你被扶到几成了（主机算的，跟着快照来） */
+    get revive() { return C.mode === 'client' ? C.mirror.chars.get(local())?.st?.revive || 0 : C.self.revive; },
     /** 客户端：多少秒没收到主机的快照了（开打以后；主机切到后台、断网时用来提示）。不适用时 0 */
     get stall() { return C.mode === 'client' && C.started && C.liveSnap && C.room ? Math.max(0, (G.time?.real ?? G.time?.t ?? 0) - (C.snapAt ?? 0)) : 0; },
     /** 房间里几个真人 */

@@ -292,11 +292,11 @@ export function mallStages(layout, nav, rng = Math.random, M = MALL) {
       st('escort', 'escort', 'relay', d3, '护送 · 三层扶梯口', '到了', '店员小许跟着你。把他带到扶梯口——丧尸会先扑他，护住他；他倒了就过去扶', '护送小许到扶梯口'),
     ] : []),
     st('pry', 'pry', 'relay', d3, '防火卷帘 · 三层扶梯口', '撬开卷帘', trap ? '到扶梯口了。小许帮你扶着，把防火卷帘撬开' : '带着撬棍回扶梯口，把防火卷帘撬开', '撬开扶梯口的防火卷帘', 25),
-    st('sneak', 'sneak', 'relay', sneakTo, `穿过尸群 · 二层 ${gun.name}门口`, '过去', `二层中庭里站着一大片发呆的丧尸。蹲下（C）慢慢摸到「${gun.name}」门口——别跑、别开枪，响动满了它们全醒`, `蹲着摸过尸群，到「${gun.name}」门口`),
+    st('sneak', 'sneak', 'relay', sneakTo, `穿过尸群 · 二层 ${gun.name}门口`, '过去', `二层中庭里站着一大片发呆的丧尸。蹲下慢慢摸到「${gun.name}」门口——别跑、别开枪，响动满了它们全醒`, `蹲着摸过尸群，到「${gun.name}」门口`),
     st('pistol', 'pistol', 'item', gun, `手枪 · 二层 ${gun.name}`, '捡起手枪', `「${gun.name}」里倒着个保安，他的手枪还在`, `到「${gun.name}」捡保安的手枪`),
     st('note', 'note', 'item', note, `值班表 · 二层 ${note.name}`, '看值班表', `保安室的武器柜要门禁卡。物业的值班表在「${note.name}」的收银台上，看看卡收在哪`, `到「${note.name}」找值班表`),
     st('card', 'card', 'item', { floor: F.mid, x: win.x, y: win.y, z: win.z, unit: cu.id }, `门禁卡 · 二层 ${cardShop.name}`, '拿门禁卡', `值班表上写着：门禁卡在「${cardShop.name}」的 ${win.n} 号储物柜。三个柜子只有一个是对的，开错了里面可不是卡`, `「${cardShop.name}」${win.n} 号储物柜`),
-    ...(can ? [st('fuel', 'fuel', 'item', can.inside, `油桶 · 二层 ${can.name}`, '抬起油桶', `下一层的卷帘是电动的，备用发电机在「${gen.name}」，可是没油。先去「${can.name}」抬一桶油——抬着不能开枪、跑不快，按 V 放下`, `到「${can.name}」抬油桶`)] : []),
+    ...(can ? [st('fuel', 'fuel', 'item', can.inside, `油桶 · 二层 ${can.name}`, '抬起油桶', `下一层的卷帘是电动的，备用发电机在「${gen.name}」，可是没油。先去「${can.name}」抬一桶油——抬着不能开枪、跑不快，要打就先放下`, `到「${can.name}」抬油桶`)] : []),
     st('gen', 'gen', 'relay', gen, `发电机 · 二层 ${gen.name}`, '加油、启动', can ? `把油桶抬到「${gen.name}」，加满油、把发电机打着` : `下一层的卷帘是电动的，没电。去「${gen.name}」后面把备用发电机打着`, can ? `抬着油桶到「${gen.name}」` : `到「${gen.name}」启动发电机`, 30),
     st('open', 'open', 'relay', d2, '卷帘开关 · 二层扶梯口', '按开卷帘', '发电机带起来了，回扶梯口按开卷帘，下一层', '回扶梯口按开卷帘', 10),
   ];

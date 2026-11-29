@@ -345,12 +345,13 @@ export function createCoopRules(G, { coop, squad = null, siege = null, director 
   let downEl = null;
   function paintDown() {
     if (!ui || typeof document === 'undefined') return;
-    const on = host() && self.down && G.game?.state === 'playing';
+    const mine = host() ? self.down : coop.mode === 'client' && coop.down, rv = host() ? self.revive : coop.revive;
+    const on = !!mine && !!coop.inRoom && (G.game?.state === 'playing' || G.game?.state === 'paused') && !director?.riding;
     if (!downEl && !on) return;
     if (!downEl) { downEl = document.createElement('div'); downEl.className = 'jm-coop-down'; downEl.innerHTML = '<span></span><i><b></b></i>'; (ui.querySelector('.hud') || ui).appendChild(downEl); }
     downEl.hidden = !on; if (!on) return;
-    downEl.firstChild.textContent = self.revive > 0.02 ? '正在被扶起来…' : '你倒下了 · 等队友过来扶';
-    downEl.querySelector('b').style.width = `${Math.round(self.revive * 100)}%`;
+    downEl.firstChild.textContent = rv > 0.02 ? '正在被扶起来…' : '你倒下了 · 等队友过来扶';
+    downEl.querySelector('b').style.width = `${Math.round(rv * 100)}%`;
   }
 
   // ---- 房主没动静了（切到后台、断网、卡住）：客户端这边提示一句，不然只看到所有东西定住，不知道怎么回事 ----

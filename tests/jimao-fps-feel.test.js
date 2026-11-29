@@ -133,11 +133,11 @@ test('HUD 排版：字号只用 TYPE 那几档、颜色只用 HUD_COLORS；指�
   assert.doesNotMatch(body, /font-size:\s*\d/, '字号都走 var(--jm-t-*)');
   assert.doesNotMatch(body, /font:\s*\d+\s+\d+px/, 'font 简写里的字号也走 var(--jm-t-*)');
   for (const k of Object.keys(HUD_COLORS)) assert.ok(css.includes(`--jm-c-${k}:`), k);
-  for (const sel of ['.h-cm {', '.h-wm b {', '.h-wm span {', '.comms {', '.comms-t {', '.h-msg {', '.h-cue {']) {
+  for (const sel of ['.h-cm {', '.h-wm b {', '.h-wm span {', '.h-msg {', '.h-cue {']) {
     const at = css.indexOf(`\n${sel}`), rule = css.slice(at, css.indexOf('}', at));
     assert.ok(at >= 0 && /white-space: nowrap/.test(rule), `${sel} 不折行`);
   }
-  assert.match(css, /\.comms-t \{[^}]*text-overflow: ellipsis/, '字幕太长截断');
+  assert.match(css, /\.comms-t \{[^}]*-webkit-line-clamp: 2[^}]*text-overflow: ellipsis/, '字幕最多两行，再长才截断（以前一行截断，长指示的后半句看不到）');
   assert.match(css, /\.comms\.jm-fade \{ opacity: 0/, '字幕会淡掉');
   assert.match(css, /#ui\.jm-radio \.h-msg \{ translate: 0 -\d+px/, '提示条不和字幕叠');
   assert.match(css, /\.h-cm\.jm-hide \{ display: none/, '指南针上不画别的标记');

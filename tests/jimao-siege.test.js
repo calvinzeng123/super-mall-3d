@@ -1338,7 +1338,8 @@ test('商场段的新玩法：救人以后护送到扶梯口才算完；潜行�
   // 测试环境没有键盘：直接放下（和按 V 一样的状态）
   S.carry = false; S.canAt = player.pos.clone(); S.dropT = 1.2;
   run(0.05); assert.equal(m.objectives[at('gen')].ghost, true, '油桶不在手上：发电机按不了'); assert.equal(G.speedMul, SIEGE.speed.pistol);
-  run(1.4); assert.equal(S.carry, true, '站在桶跟前：抬起来了');
+  run(1.4); assert.equal(S.carry, false, '放下以后原地站着：不会自己又抬起来（以前 1.2 秒后自动抬起，枪又放下了）');
+  { const back = player.pos.clone(); player.pos.x += 3; run(0.2); assert.equal(S.carry, false); player.pos.copy(back); run(0.2); assert.equal(S.carry, true, '走开再回到桶跟前：抬起来了'); }
   cut(1); run(0.2); assert.equal(S.carry, false, '加了油：桶放下了'); assert.equal(S.stage, at('open'));
   // 一层守点：开始以后倒计时，没撬开合闸那一步锁着；三个方向轮流来
   cut(at('holdout') + 1 - S.stage); run(0.2); assert.equal(S.stage, at('power'));

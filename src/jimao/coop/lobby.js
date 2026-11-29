@@ -259,7 +259,8 @@ export function createLobby({ ui, storage = null, params = {}, state, create, jo
   let lastStatus = 'in', retried = 0, pick = -1;
   const lines = [];
   try { nameIn.value = storage?.getItem?.('jimao-mp-name') || ''; } catch { /* */ }
-  const name = () => { const n = nameIn.value.trim().slice(0, 16) || `玩家${Math.floor(Math.random() * 90 + 10)}`; nameIn.value = n; try { storage?.setItem?.('jimao-mp-name', n); } catch { /* */ } return n; };
+  // 没填名字：这一次用随机的「玩家 NN」，不记到本机（记了以后每次都是它，像是自己起的）
+  const name = () => { const typed = nameIn.value.trim().slice(0, 16), n = typed || `玩家${Math.floor(Math.random() * 90 + 10)}`; nameIn.value = n; if (typed && !/^玩家\d\d$/.test(typed)) { try { storage?.setItem?.('jimao-mp-name', n); } catch { /* */ } } return n; };
   const say = (text, bad = false) => { msgEl.textContent = text; msgEl.classList.toggle('bad', !!bad); };
   // 游戏自己的键盘、触屏监听别抢：面板里的按键、点按都不往外传
   for (const t of ['keydown', 'keyup', 'keypress', 'pointerdown', 'mousedown', 'touchstart', 'click', 'wheel']) el.addEventListener(t, (e) => e.stopPropagation(), { passive: t === 'touchstart' || t === 'wheel' });

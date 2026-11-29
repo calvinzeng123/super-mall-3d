@@ -621,7 +621,7 @@ export function createMissionDirector(G, { scene, layout, nav, J, camera = null,
    * 阵亡页的按钮：坐载具失败时，「重新出击」改成「回到登机点重来」（原游戏的 retry：整局重置，我们在 roll 里接住，
    * 保留这一局任务、直接站到登机点前），旁边多一个「换一项任务重来」（原游戏的 redeploy，点它先把存档点清掉）。
    */
-  function deadActions(on, label = '回到登机点重来', note = '任务目标已经完成，重来时直接回到登机点前，不用再打一遍。', freshLabel = '换一项任务重来') {
+  function deadActions(on, label = '回到登机点重来', note = '任务目标已经完成，重来时直接回到登机点前，不用再打一遍。', freshLabel = G.siege?.enabled ? '换一局重来' : '换一项任务重来') {
     const sec = typeof document !== 'undefined' && document.querySelector('[data-s="dead"]');
     const retry = sec?.querySelector('[data-act="retry"]');
     if (!retry) return;
@@ -900,6 +900,7 @@ export function createMissionDirector(G, { scene, layout, nav, J, camera = null,
       const keep = state.restore, relays = run.relays || []; state.restore = false;
       for (const r of relays.slice(0, keep.stage)) { r.cut = true; r.cutting = false; r.t = 1; r.o?.object?.userData?.setState?.('cut'); }
       run.cut = Math.min(relays.length, keep.stage);
+      G.hud?.setRelays?.(run.cut, relays.length); // 「第几步」的计数也跟上（以前读档后一直显示第 1 步，做完下一步才对）
       state.checkpoint = keep; // 再倒下还是回这里
       G.hud?.radio?.(`回到${keep.label || '安全屋'}了。补给都在，喘口气再出发。`, 4);
       G.game.refreshObjective?.();
@@ -908,6 +909,7 @@ export function createMissionDirector(G, { scene, layout, nav, J, camera = null,
     state.restore = false;
     for (const r of run.relays || []) { r.cut = true; r.cutting = false; r.t = 1; r.o?.object?.userData?.setState?.('cut'); }
     run.cut = (run.relays || []).length;
+    G.hud?.setRelays?.(run.cut, run.cut);
     state.mission.hold?.object?.userData?.setState?.('cut');
     G.game.completeAll?.();
     G.hud?.clearRadio?.(); // completeAll 会放「信号弹点着了…守住屋顶」那句：飞机已经在停机位上了，不放

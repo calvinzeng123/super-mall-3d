@@ -1124,6 +1124,9 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     set('[data-s="complete"] .m-h', enabled ? '幸存者已撤离' : '云澜汇已收复');
     set('[data-s="dead"] .m-k', enabled ? '你被尸群淹没了' : '特勤队员倒下');
     set('[data-s="paused"] [data-act="restart"]', enabled ? '换一局重来' : '换一项任务重来');
+    // 只属于丧尸围城的东西，零点突围里不出现：暂停页 / 封面上的「联机（三人）」按钮、设置里的「围城队友」
+    for (const b of document.querySelectorAll('.jm-mp-btn')) b.hidden = !enabled;
+    const sq = document.getElementById('l-squad')?.closest('.row'); if (sq) sq.hidden = !enabled;
   }
   /** 每局开始（任务系统 roll 完以后调） */
   function loadout() {
@@ -1228,7 +1231,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       // 从安全点重来：存档那一步之前的都算完成（不再触发当时的响动、尸潮），那之前的关卡已经清开；身上的东西等开打第一帧再还（S.kit）
       S.stage = Math.min(S.plan.stages.length, keep.stage);
       for (const g of S.plan.gates) if (g.stage < S.stage) clearGate(g, true);
-      S.kit = keep.kit || null; S.rifleKeep = keep.rifle || null; S.hordeCool = 14; syncSeals();
+      S.kit = keep.kit || null; S.rifleKeep = keep.rifle || null; S.wallsKeep = keep.walls | 0; S.hordeCool = 14; syncSeals();
       stock(S.stage - 1); for (let i = S.stage; i < S.plan.stages.length; i++) if (S.plan.stages[i].kind !== 'switch' && S.plan.stages[i].kind !== 'gate') stock(i);
       passBelow(S.plan.stages[S.stage - 1]?.floor);
       return;
@@ -1306,7 +1309,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
   /** 合闸、清掉一道关：这里就是安全点。记下位置和身上的东西，倒下了从这儿重来 */
   function checkpoint(i) {
     const p = G.player, st = S.plan.stages[i]; if (!p?.pos) return;
-    director.state.checkpoint = { kind: 'safe', stage: i + 1, start: { pos: p.pos.clone(), yaw: p.yaw || 0 }, label: st.kind === 'switch' ? '配电室' : `${S.plan.gates[st.gate].n}F 安全点`, kit: supplies?.snapshot?.() || null, rifle: G.rifle ? [G.rifle.ammo | 0, G.rifle.reserve | 0] : null };
+    director.state.checkpoint = { kind: 'safe', stage: i + 1, start: { pos: p.pos.clone(), yaw: p.yaw || 0 }, label: st.kind === 'switch' ? '配电室' : `${S.plan.gates[st.gate].n}F 安全点`, kit: supplies?.snapshot?.() || null, rifle: G.rifle ? [G.rifle.ammo | 0, G.rifle.reserve | 0] : null, walls: walls.count | 0 };
     stock(i); G.squad?.rally?.();
     S.safeTalk = { t: 0, calm: 0 }; // 「这儿暂时安全」等身边没有在追人的了再说（safeTalkTick）
   }
@@ -2313,6 +2316,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
   // ---- 目标一步步放出来 ----
   function syncStage() {
     const relays = G.game?.run?.relays; if (!relays || !S.mission) return;
+    for (const r of relays) if (r.short) r.short = ''; // 原游戏给每个目标标一个字母（A / B / C 中继）；围城的目标有名字，字母是内部编号的最后一个字，没意义（「拿手摇柄 K」）
     const done = relays.filter((r) => r.cut).length;
     S.mission.objectives.forEach((o, i) => { const k = S.plan.stages[i]?.kind; o.locked = i !== done || (S.genT > 0 && k === 'open') || (S.holdT > 0 && k === 'switch'); o.ghost = k === 'escort' || k === 'sneak' || (k === 'gen' && !!S.plan.mall.fuel && !S.carry); if (o.object) o.object.visible = i <= done || S.plan.stages[i]?.kind === 'card'; }); // 三个储物柜一直看得见（没看值班表也能去开——开错了后果自负）
     if (done <= S.stage) return; // 少了：还没来得及把存档点之前的目标补上（missions.js 的 restoreCheckpoint），等它
@@ -2358,9 +2362,9 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     if (st.kind === 'pry' && G.squad?.guest) { G.hud?.radio?.('小许：我就躲在扶梯底下等直升机……你们小心！', 4); G.squad.leave?.('xu'); }
     if (st.kind === 'fuel') { S.carry = true; S.carryT = MALL.fuel.every; }
     if (st.kind === 'holdout') { S.holdT = SIEGE.holdout.seconds; S.holdSpawn = 1; S.holdK = 0; S.holdDirs = holdDirs(st.site); }
-    { const n = DEFENSE.give[st.kind === 'gate' && st.gate === S.plan.gates.length - 1 ? 'flare' : st.kind] || 0; if (n && walls.give(n)) G.hud?.radio?.(`拿到 ${n} 个路障（按 B 摆在面前）：丧尸冲过来会被挡一阵。`, 4); }
+    { const n = DEFENSE.give[st.kind === 'gate' && st.gate === S.plan.gates.length - 1 ? 'flare' : st.kind] || 0; if (n && walls.give(n)) G.hud?.radio?.(`拿到 ${n} 个路障（${G.input?.touch ? '点「路障」键' : '按 B '}摆在面前）：丧尸冲过来会被挡一阵。`, 4); }
     if (st.kind === 'locker') {
-      try { G.rifle.ammo = SIEGE.ammo.rifle; G.rifle.reserve = SIEGE.ammo.reserve; } catch { /* 改不了就不改 */ }
+      try { G.rifle.ammo = SIEGE.ammo.rifle; G.rifle.reserve = Math.max(SIEGE.ammo.reserve, G.rifle.reserve | 0); } catch { /* 改不了就不改 */ } // 之前捡到的步枪弹留着（以前到这儿被改回固定数，白捡了）
       G.weapon?.unlock?.('pistol', { equip: false }); if (!G.weapon?.unlock?.('rifle')) G.weapon?.select?.('rifle'); say('拿到步枪 · 30 / 90', 3);
       // 柜子里还有一把榴弹枪（以前要到第二道关才有）：不换到手上，告诉人怎么换
       if (G.weapon?.grant?.('launcher', { equip: false })) G.hud?.radio?.(`柜子里还有一把榴弹枪，带 5 发——${G.input?.touch ? '点换枪键切换' : '按 5 换'}。炸得狠，别对着跟前打。`, 5);
@@ -2487,7 +2491,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
         const z0 = spawn(new THREE.Vector3(q.x, q.y, q.z), { kind: 'walker', passive: true, yaw: rng() * Math.PI * 2 });
         if (z0) { z0.sleeper = true; S.sleepers.push(z0); }
       }
-      if (!S.sneakSaid) { S.sneakSaid = true; G.hud?.radio?.('前面一大片……都站着不动。蹲下（C）慢慢摸过去，别跑、别开枪。挡路的隔两步一斧子砍倒，没声；贴太近会惊醒。', 6); }
+      if (!S.sneakSaid) { S.sneakSaid = true; G.hud?.radio?.(`前面一大片……都站着不动。蹲下${G.input?.touch ? '' : '（C）'}慢慢摸过去，` + '别跑、别开枪。挡路的隔两步一斧子砍倒，没声；贴太近会惊醒。', 6); }
     }
     const v = Math.hypot(p.vel?.x || 0, p.vel?.z || 0), crouch = !!(p.crouching || G.input?.crouch);
     if (!crouch && v > 1.2) { S.noise = Math.min(140, S.noise + (v > 5 ? K.run : K.walk) * dt); S.quietT = 0; }
@@ -2508,11 +2512,14 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     const P = G.player.pos;
     if (S.carry) {
       G.arms?.setLowered?.(1);
-      if (wantDrop) { wantDrop = false; S.carry = false; S.dropT = 1.2; S.canAt = P.clone(); canMesh.position.copy(P); canMesh.visible = true; G.arms?.setLowered?.(0); say('油桶放下了——打完回来抬', 2); G.game?.refreshObjective?.(); }
+      if (wantDrop) { wantDrop = false; S.carry = false; S.dropT = 1.2; S.canLeft = false; S.canAt = P.clone(); canMesh.position.copy(P); canMesh.visible = true; G.arms?.setLowered?.(0); say('油桶放下了——打完回来抬', 2); G.game?.refreshObjective?.(); }
       if ((S.carryT -= dt) <= 0) { S.carryT = MALL.fuel.every; for (let k = 0; k < MALL.fuel.each; k++) { const q = hidden(10, 24); if (q) spawn(q, { kind: k ? 'walker' : 'runner', hunt: true, state: 'alert' }); } }
     } else {
       wantDrop = false; S.dropT -= dt;
-      if (S.canAt && S.dropT <= 0 && Math.abs(P.y - S.canAt.y) < 1.5 && Math.hypot(P.x - S.canAt.x, P.z - S.canAt.z) < MALL.fuel.pick) { S.carry = true; canMesh.visible = false; S.canAt = null; say('油桶抬起来了', 1.6); G.game?.refreshObjective?.(); }
+      // 放下以后要走开过（离开拿得到的范围）再回来才自动抬：以前原地站着打，1.2 秒后自己又抬起来、枪又放下了
+      const nearCan = !!S.canAt && Math.abs(P.y - S.canAt.y) < 1.5 && Math.hypot(P.x - S.canAt.x, P.z - S.canAt.z) < MALL.fuel.pick;
+      if (S.canAt && !nearCan) S.canLeft = true;
+      if (S.canAt && S.dropT <= 0 && nearCan && S.canLeft) { S.carry = true; canMesh.visible = false; S.canAt = null; say('油桶抬起来了', 1.6); G.game?.refreshObjective?.(); }
       if (S.tellT <= 0 && curKind() === 'gen') { S.tellT = 4; say('油桶在地上——回去抬起来', 2.2); }
     }
   }
@@ -2635,7 +2642,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       flareLight(dt);
       if (playing() && !director.riding) walls.update(dt);
       if (enabled && S.loadout && director.state.mission === S.mission && (G.game?.state === 'playing' || G.game?.state === 'intro')) loadout();
-      if (enabled && S.kit && G.game?.state === 'playing') { supplies?.restore?.(S.kit); S.kit = null; }
+      if (enabled && S.kit && G.game?.state === 'playing') { supplies?.restore?.(S.kit); S.kit = null; if (S.wallsKeep > walls.count) walls.give(S.wallsKeep - walls.count); S.wallsKeep = 0; } // 手里的路障也照存档时的还（以前读档就没了，守屋顶那一关一个都没有）
       // 近战：从存档点 / 登机点重来的，过了撬棍那一步就一定有斧子（finishStage）——只给不收
       if (enabled && S.meleeSync && S.plan && G.game?.state === 'playing') { S.meleeSync = false; if (S.stage > S.plan.stageOf('crowbar') && G.weapon?.melee !== 'axe') G.weapon?.setMelee?.('axe'); }
       // 步枪弹药也照存档时的来（原游戏重置时给的是满的；至少留两个弹匣，不至于回来就没子弹）
