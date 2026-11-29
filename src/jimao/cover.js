@@ -34,7 +34,7 @@ export const SCREEN_COPY = Object.freeze([
   ['[data-s="paused"] .m-k', '行动暂停 · 指挥中心待命'],
   ['[data-s="paused"] .m-h', '待命中'],
   ['[data-s="paused"] [data-act="resume"]', '继续行动'],
-  ['[data-s="paused"] [data-act="restart"]', '重新出击（换一项任务）'],
+  ['[data-s="paused"] [data-act="restart"]', '换一项任务重来'],
   ['[data-s="dead"] .m-k', '特勤队员倒下'],
   ['[data-s="dead"] .m-h', '通讯中断'],
   ['[data-s="dead"] [data-act="retry"]', '重新出击'],

@@ -1123,7 +1123,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     set('[data-s="complete"] .m-k', enabled ? '丧尸围城 · 行动简报' : '零点突围 · 行动简报');
     set('[data-s="complete"] .m-h', enabled ? '幸存者已撤离' : '云澜汇已收复');
     set('[data-s="dead"] .m-k', enabled ? '你被尸群淹没了' : '特勤队员倒下');
-    set('[data-s="paused"] [data-act="restart"]', enabled ? '重新开始（换一局关卡）' : '重新出击（换一项任务）');
+    set('[data-s="paused"] [data-act="restart"]', enabled ? '换一局重来' : '换一项任务重来');
   }
   /** 每局开始（任务系统 roll 完以后调） */
   function loadout() {

@@ -113,6 +113,38 @@ export const HOME_CSS = `
 .jm-confirm-acts button:hover, .jm-confirm-acts button:focus-visible { outline: none; border-color: #ff3b2a; box-shadow: inset 4px 0 0 #ff3b2a; color: #fff; }
 .jm-confirm small { display: block; margin-top: 12px; font: 500 10px/1 'TitleLatin', 'Oswald', 'Arial Narrow', sans-serif; letter-spacing: .24em; color: rgba(236, 232, 223, .38); }
 @media (pointer: coarse) { .jm-confirm small { display: none; } }
+/* 暂停 / 阵亡 / 结算卡片：跟设置页、联机大厅一套红黑（原版是琥珀色）。只改外观，按钮和字段都是原来的元素 */
+.menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) { --cd-red: #d8261c; --cd-hot: #ff3b2a; --cd-ink: #ece8df; --cd-dim: rgba(236, 232, 223, .6);
+  --cd-latin: 'TitleLatin', 'Oswald', 'Arial Narrow', 'Roboto Condensed', sans-serif; --cd-brush: 'TitleBrush', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --cd-ui: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  width: min(480px, calc(100vw - 24px - var(--gl, 0px) - var(--gr, 0px))); padding: 26px 28px 22px 32px; border: 0; border-radius: 0; color: var(--cd-ink); font-family: var(--cd-ui);
+  background: radial-gradient(120% 70% at 0% 0%, rgba(216, 38, 28, .16), rgba(216, 38, 28, 0) 60%), linear-gradient(90deg, rgba(12, 13, 15, .97), rgba(8, 9, 10, .94));
+  box-shadow: 0 30px 90px rgba(0, 0, 0, .66), inset 0 0 0 1px rgba(255, 255, 255, .07); }
+.menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"])::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--cd-hot); box-shadow: 0 0 16px var(--cd-red); pointer-events: none; }
+.menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-k { font: 500 11px/1.3 var(--cd-ui); letter-spacing: .3em; color: var(--cd-dim); }
+.menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-h { font: 400 clamp(38px, 9vw, 54px)/1 var(--cd-brush) !important; letter-spacing: .06em; text-transform: none; color: #fff; text-shadow: 0 2px 18px rgba(0, 0, 0, .8); margin: 10px 0 14px !important; white-space: normal; }
+.menu .m-card[data-s="dead"] .m-h { color: var(--cd-hot); text-shadow: 0 0 24px rgba(216, 38, 28, .45); }
+.menu .m-card[data-s="complete"] .m-h { font-size: clamp(30px, 7vw, 42px) !important; }
+.menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-line { font: 400 12px/1.6 var(--cd-ui); letter-spacing: .04em; color: var(--cd-dim); }
+.menu .m-card:is([data-s="dead"], [data-s="complete"]) .m-stats > div { border-color: rgba(255, 255, 255, .09); }
+.menu .m-card:is([data-s="dead"], [data-s="complete"]) .m-stats dt, .menu .m-card[data-s="complete"] .m-rating span { font: 500 12px/1 var(--cd-ui); letter-spacing: .2em; color: var(--cd-dim); }
+.menu .m-card:is([data-s="dead"], [data-s="complete"]) .m-stats dd { font: 600 17px/1 var(--cd-latin); letter-spacing: .06em; color: #fff; }
+.menu .m-card[data-s="complete"] .m-rating b { font: 400 42px/1 var(--cd-brush); letter-spacing: .06em; color: var(--cd-hot); text-shadow: 0 0 22px rgba(216, 38, 28, .4); }
+.menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-actions .btn { position: relative; min-height: 46px; padding: 0 18px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 0; background: rgba(255, 255, 255, .035);
+  color: rgba(236, 232, 223, .88); font: 700 14px/1.2 var(--cd-ui); letter-spacing: .16em; text-transform: none; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-actions .btn.primary { min-height: 54px; padding-left: 22px; border-color: rgba(255, 59, 42, .85); color: #fff; font-size: 17px; letter-spacing: .3em;
+  background: linear-gradient(90deg, rgba(216, 38, 28, .9), rgba(216, 38, 28, .45)); box-shadow: inset 4px 0 0 var(--cd-hot); }
+.menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-actions .btn:is(:hover, :focus-visible) { outline: none; border-color: var(--cd-hot); color: #fff; background: linear-gradient(90deg, rgba(216, 38, 28, .34), rgba(216, 38, 28, .06)); box-shadow: inset 4px 0 0 var(--cd-hot); }
+.menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-actions .btn.primary:is(:hover, :focus-visible) { background: linear-gradient(90deg, rgba(255, 59, 42, .95), rgba(216, 38, 28, .55)); }
+.menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-actions .jm-mp-btn { margin: 0; align-self: stretch; border-color: rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .035); color: rgba(236, 232, 223, .88); font-family: var(--cd-ui); }
+.menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-actions .jm-mp-btn:is(:hover, :focus-visible) { border-color: var(--cd-hot); background: linear-gradient(90deg, rgba(216, 38, 28, .34), rgba(216, 38, 28, .06)); box-shadow: inset 4px 0 0 var(--cd-hot); }
+.menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-actions .btn.jm-home { color: rgba(236, 232, 223, .7); }
+@media (max-height: 520px) {
+  .menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) { width: min(560px, calc(100vw - 24px - var(--gl, 0px) - var(--gr, 0px))); padding: 14px 20px 14px 24px; }
+  .menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-h { font-size: clamp(28px, 10vh, 40px) !important; margin: 4px 0 8px !important; }
+  .menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-actions .btn { min-height: 40px; font-size: 13px; letter-spacing: .1em; padding: 0 12px; }
+  .menu .m-card:is([data-s="paused"], [data-s="dead"], [data-s="complete"]) .m-actions .btn.primary { min-height: 44px; font-size: 15px; }
+}
 /* 矮屏（手机横屏）：暂停页、阵亡页按钮多了一个，排成两列（主按钮占一整行），不然底下的按钮出了屏幕 */
 @media (max-height: 520px) {
   .menu [data-s="paused"] .m-actions.col, .menu [data-s="dead"] .m-actions.col, .menu [data-s="complete"] .m-actions.col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
