@@ -36,6 +36,7 @@ export const TITLE_CSS = `
   font-weight: 700; font-size: clamp(16px, 1.5vw, 26px); letter-spacing: 0.1em; color: var(--wc-dim); white-space: nowrap;
   text-shadow: 0 2px 12px rgba(0,0,0,0.85); transition: color 0.15s, background 0.15s; }
 .wc-item .wc-en { font-weight: 500; font-size: clamp(9px, 0.66vw, 11px); letter-spacing: 0.3em; opacity: 0.55; }
+.wc-item .wc-badge { align-self: center; padding: 2px 7px 1px; font-weight: 600; font-size: clamp(9px, 0.7vw, 11px); letter-spacing: 0.16em; color: #fff; border: 1px solid var(--wc-redhot); background: rgba(216,38,28,0.32); text-shadow: none; }
 .wc-item .wc-chev { margin-left: auto; padding-right: 12px; font-size: 0.8em; opacity: 0.5; }
 .wc-item.on { color: #fff; background: linear-gradient(90deg, rgba(216,38,28,0.58), rgba(216,38,28,0.14) 60%, rgba(216,38,28,0)); }
 .wc-item.on::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--wc-redhot); box-shadow: 0 0 14px var(--wc-red); }
