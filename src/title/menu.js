@@ -19,12 +19,12 @@ const INTRO_OPTS = Object.freeze([
 /**
  * 挂主菜单。root：放菜单的容器（盖在开场画布上面）。
  * opts：logo（prepareLogo 画好的画布，或兜底的 <img>）、preselect（深链预选的入口 id）、tier（当前画质档）、
- *   onSelect(entry)、onTier(tier)、onReplay()、intro / onIntro(pref)（设置里的开场偏好）、stars（{ drone: '2/9' }）、
+ *   onSelect(entry)、onTier(tier)、onReplay()、intro / onIntro(pref)（设置里的开场偏好）、stars（{ drone: '2/9' }）、badges（{ siege: '周目 2' }）、
  *   doc / win（注入用；默认 root 所在的 document 和 window）。
  * 返回 { show, hide, setPhase, setLoading, hideLoading, showError, setServer, dispose, el }。
  */
 export function mountMenu(root, opts = {}) {
-  const { logo = null, preselect = null, onSelect = () => {}, onTier = () => {}, onReplay = () => {}, onIntro = () => {}, stars = {} } = opts;
+  const { logo = null, preselect = null, onSelect = () => {}, onTier = () => {}, onReplay = () => {}, onIntro = () => {}, stars = {}, badges = {} } = opts;
   const doc = opts.doc || root.ownerDocument || globalThis.document;
   const win = opts.win || doc.defaultView || globalThis;
   injectTitleCss(doc);
@@ -45,6 +45,7 @@ export function mountMenu(root, opts = {}) {
     it.dataset.id = e.id; it.dataset.level = '1'; it.setAttribute('role', 'menuitem');
     it.append(el('span', 'wc-label', e.label));
     if (e.en) it.append(el('span', 'wc-en', e.en));
+    if (badges[e.id]) it.append(el('span', 'wc-badge', badges[e.id])); // 入口后面的小牌子（丧尸围城通关过：「周目 2」）
     if (e.children || e.id === 'settings') it.append(el('span', 'wc-chev', '›'));
     return it;
   });
