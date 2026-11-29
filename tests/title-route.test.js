@@ -33,11 +33,11 @@ test('开场版本：首访完整版，看过一次短版，设置里能指定�
 });
 
 test('深链：只有有效房间码直接进联机，其它只预选菜单项，调试参数什么都不触发', () => {
-  const r = deepLink('?room=ab12cd');
+  const r = deepLink('?room=1234');
   assert.ok(r.direct);
   assert.equal(r.direct.mode, 'jimao');
   const q = new URLSearchParams(r.direct.query);
-  assert.equal(q.get('room'), 'AB12CD'); assert.equal(q.get('autostart'), '1'); assert.equal(q.get('mp'), '1'); assert.equal(q.get('siege'), '1');
+  assert.equal(q.get('room'), '1234'); assert.equal(q.get('autostart'), '1'); assert.equal(q.get('mp'), '1'); assert.equal(q.get('siege'), '1');
   assert.equal(deepLink('?room=a!').direct, null, '无效房间码不直进');
   assert.equal(deepLink('?room=').direct, null);
   assert.equal(deepLink('?siege=1').preselect, 'siege');
@@ -56,7 +56,7 @@ test('深链：只有有效房间码直接进联机，其它只预选菜单项�
 });
 
 test('从游戏返回：擦掉 room / mp / siege / play / autostart，别的参数原样留', () => {
-  assert.equal(returnCleanup('?room=AB12CD&mp=1&siege=1&quality=low'), '?quality=low');
+  assert.equal(returnCleanup('?room=1234&mp=1&siege=1&quality=low'), '?quality=low');
   assert.equal(returnCleanup('?siege=0&autostart=1'), '');
   assert.equal(returnCleanup('?play=drone&guns=now'), '?guns=now');
   assert.equal(returnCleanup(''), '');
@@ -65,7 +65,7 @@ test('从游戏返回：擦掉 room / mp / siege / play / autostart，别的参�
 test('入口参数：并进地址栏时入口的值优先，上一局带进来的启动参数先擦掉', () => {
   const zero = findEntry('zero');
   assert.equal(entrySearch('?quality=low', zero), '?quality=low&siege=0&autostart=1');
-  assert.equal(entrySearch('?siege=1&mp=1&room=AB12CD', zero), '?siege=0&autostart=1');
+  assert.equal(entrySearch('?siege=1&mp=1&room=1234', zero), '?siege=0&autostart=1');
   assert.equal(entrySearch('', findEntry('tour')), '');
   assert.equal(entrySearch('?guns=now', findEntry('drone')), '?guns=now&play=drone');
 });

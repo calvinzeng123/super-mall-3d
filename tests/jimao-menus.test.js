@@ -20,7 +20,7 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 // ---------------------------------------------------------------- ① 联机大厅
 test('关大厅：联机入口进来、不在房间里、还没开打 → 回首页；在房间里（连着或正在连）→ 只收起来；不是入口进来的 → 只收起来', () => {
   assert.equal(lobbyDismiss({ exitOnClose: true, inRoom: false }), 'exit');
-  assert.equal(lobbyDismiss({ exitOnClose: true, inRoom: true }), 'hide');
+  assert.equal(lobbyDismiss({ exitOnClose: true, inRoom: true }), 'stay');
   assert.equal(lobbyDismiss({ exitOnClose: false, inRoom: false }), 'hide');
   assert.equal(lobbyDismiss({}), 'hide');
 });
@@ -34,12 +34,12 @@ test('联机入口（mp=1 / 邀请链接 room=）先不开局，停在标题那�
   assert.equal(holdsForLobby({ mp: 'https://x.dev' }), false);
 });
 
-test('大厅的 ✕ 和 Esc 走 dismiss（回首页 / 收起），「回到游戏」照旧只收起；coop 给的 exitOnClose 只在联机入口、没开打、游戏停在标题时为真', () => {
+test('大厅的 ✕、Esc、「回到游戏」都走 dismiss（回首页 / 在房间里不关 / 收起）；coop 给的 exitOnClose 只在联机入口、没开打、游戏停在标题时为真', () => {
   const lobby = src('src/jimao/coop/lobby.js'), coop = src('src/jimao/coop/coop.js'), run = src('src/jimao/run.js');
   assert.match(lobby, /if \(a === 'close'\) api\.dismiss\(\);/);
-  assert.match(lobby, /if \(a === 'hide'\) api\.close\(\);/);
+  assert.match(lobby, /if \(a === 'hide'\) api\.dismiss\(\);/);
   assert.match(lobby, /e\.key === 'Escape'[^\n]*api\.dismiss\(\)/);
-  assert.match(lobby, /dismiss\(\) \{ const how = exit \? lobbyDismiss\(state\(\)\) : 'hide'; if \(how === 'exit'\) exit\(\); else api\.close\(\);/);
+  assert.match(lobby, /const how = exit \? lobbyDismiss\(state\(\)\) : 'hide';\s*if \(how === 'exit'\) exit\(\); else if \(how === 'stay'\) say\([^)]*\); else api\.close\(\);/);
   assert.match(coop, /inRoom: !!C\.room, exitOnClose: !!lobbyHold && !C\.started && \(G\.game\?\.state \?\? 'title'\) === 'title'/);
   assert.match(coop, /createLobby\(\{ ui, storage, params, exit: onExit,/);
   // run.js：联机入口传 lobbyHold、回首页用 returnToTitle；不自动开局（标题那一步什么都不跑：丧尸不动、不挨打）

@@ -23,6 +23,7 @@ export const COOP_RULES = Object.freeze({
   revive: Object.freeze({ reach: SQUAD.down.reach, secs: SQUAD.down.revive, medic: SQUAD.down.medic, hp: SQUAD.down.hp, decay: 0.5, say: 3 }),
   medicMul: 1.6,
   over: Object.freeze({ delay: 1.2 }),
+  stall: 3, // 客户端多少秒没收到主机的快照就提示「房主没有响应」
   board: Object.freeze({ every: 1 }),
   seats: Object.freeze({ lead: 'left', zhe: 'right', lin: 'cabin' }),
   loadout: Object.freeze({ zhe: 'smg' }),
@@ -33,6 +34,10 @@ export const COOP_RULES = Object.freeze({
 export const RULES_CSS = `
 .jm-coop-vote { margin: 8px 0 0; font-size: 13px; color: #ffcf99; letter-spacing: .06em; }
 .jm-coop-lobby { margin-top: 8px; }
+.menu .m-card .m-line.jm-coop-pause { margin: 0 0 4px; color: #ffcf99; }
+.menu .m-card .m-line.jm-coop-pause.warn { color: #ff8a7a; }
+.jm-coop-stall { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); padding: 7px 16px 8px; background: rgba(8, 9, 10, .78); border-left: 3px solid #ffb054; color: #ffe2bd; font: 600 13px/1.4 'PingFang SC', 'Microsoft YaHei', sans-serif; letter-spacing: .08em; pointer-events: none; white-space: nowrap; z-index: 5; }
+.jm-coop-stall[hidden] { display: none; }
 .jm-coop-down { position: absolute; left: 50%; top: calc(50% + 56px); transform: translateX(-50%); padding: 6px 14px 8px; background: rgba(40, 8, 6, .72); border-top: 2px solid #ff6a5a; color: #ffd6cf; font: 600 13px/1.4 'PingFang SC', 'Microsoft YaHei', sans-serif; letter-spacing: .08em; text-align: center; pointer-events: none; white-space: nowrap; z-index: 5; }
 .jm-coop-down[hidden] { display: none; }
 .jm-coop-down i { display: block; height: 4px; margin-top: 5px; background: rgba(255, 255, 255, .15); }
@@ -76,6 +81,8 @@ export function createCoopRules(G, { coop, squad = null, siege = null, director 
 
   // ---- 资源翻倍：ammo.js / supplies.js / score.js 读 G.rewardMul ----
   Object.defineProperty(G, 'rewardMul', { configurable: true, get: () => (active() ? coop.rewardMul : 1) });
+  // 这台机器上的你是不是倒在地上等人扶（主机、客户端都算）：扔手雷、用医疗包那边看它
+  Object.defineProperty(G, 'downed', { configurable: true, get: () => !!coop.inRoom && (self.down || coop.down) });
 
   // ---- 主机上的你倒地（不再直接阵亡）：最后一口血留 1，倒在原地等人扶 ----
   const baseDamage = G.player?.damage?.bind(G.player);
@@ -137,7 +144,7 @@ export function createCoopRules(G, { coop, squad = null, siege = null, director 
   function localOver(why) {
     S.over = true; S.why = why; S.votes.clear(); S.hostAct = null;
     const p = G.player; if (!p) return;
-    director?.deadTitle?.('三人全部倒下', '突围失败');
+    director?.deadTitle?.(why === 'crash' ? '直升机被击落' : '三人全部倒下', '突围失败');
     self.down = false; self.revive = 0; if (squad) squad.net.selfDown = false;
     if (p.alive !== false) { p.invulnerable = false; (baseDamage || p.damage?.bind(p))?.(99999, null); }
     paintVote();
@@ -160,7 +167,29 @@ export function createCoopRules(G, { coop, squad = null, siege = null, director 
     if (on) voteEl.textContent = S.votes.has(coop.seat) ? `已同意重来，等大家（${S.votes.size}/${need}）` : `重来要房间里的人都点（${S.votes.size}/${need} 已同意）`;
   }
   // 阵亡页的「重试 / 回到……重来 / 换一局重来」：在房间里结束的那一局，点了先算一票（捕获阶段拦下，原来的处理不走）
+  // ---- 暂停页：联机时说清楚「暂停只停你自己」；重开由房主定（房主点了是大家一起重开，先确认一下）----
+  let pauseEl = null;
+  function paintPause(text = null, warn = false) {
+    const sec = typeof document !== 'undefined' ? document.querySelector('[data-s="paused"]') : null; if (!sec) return;
+    const on = !!coop.inRoom && coop.humans > 1;
+    if (!pauseEl) { if (!on) return; pauseEl = document.createElement('p'); pauseEl.className = 'm-line jm-coop-pause'; const acts = sec.querySelector('.m-actions'); if (acts?.before) acts.before(pauseEl); else sec.appendChild(pauseEl); }
+    pauseEl.hidden = !on;
+    if (on) { pauseEl.textContent = text || '联机中：暂停只停你自己——丧尸不会停，队友还在打。'; pauseEl.classList.toggle('warn', !!warn); }
+  }
+  const stop = (e) => { e.stopImmediatePropagation(); e.preventDefault(); };
   const onClick = (e) => {
+    const again = coop.inRoom && !S.pass ? e.target?.closest?.('[data-s="paused"] [data-act="restart"], [data-s="complete"] [data-act="redeploy"]') : null;
+    if (again) {
+      // 客户端自己重开只是本地重来一遍（同一个种子、奖励再领一遍、人被拉回开局），不是房间里的重开：暂停页上不让点，结算页上改成回大厅等房主
+      if (coop.mode === 'client') { stop(e); if (again.closest('[data-s="complete"]')) coop.open(); else paintPause('重开要房主来点（房主在暂停页或大厅里点「重新开一局」）。', true); return; }
+      if (active() && again.dataset.jmArm !== '1') {
+        stop(e); again.dataset.jmArm = '1'; again.dataset.jmWas = again.textContent; again.textContent = '再点一次：大家一起重开';
+        setTimeout(() => { if (again.dataset.jmArm === '1') { delete again.dataset.jmArm; again.textContent = again.dataset.jmWas || again.textContent; } }, 3000);
+        return;
+      }
+      if (again.dataset.jmArm === '1') { delete again.dataset.jmArm; again.textContent = again.dataset.jmWas || again.textContent; }
+      return;
+    }
     if (!S.over || !coop.inRoom || S.pass) return;
     const b = e.target?.closest?.('[data-s="dead"] [data-act="retry"], [data-s="dead"] [data-act="redeploy"]'); if (!b) return;
     e.stopImmediatePropagation(); e.preventDefault();
@@ -183,12 +212,18 @@ export function createCoopRules(G, { coop, squad = null, siege = null, director 
     S.over = false; S.votes.clear(); paintVote();
     S.pass = true; try { if (b) b.click(); else G.game?.start?.({ skipIntro: true }); } finally { S.pass = false; }
   }
-  coop.on('over', (msg) => { if (!host()) localOver(msg.why || ''); });
+  coop.on('over', (msg) => { if (!host() && !S.over) localOver(msg.why || ''); });
   coop.on('vote', (msg) => { if (host() && S.over && Number.isInteger(msg.f)) { S.votes.add(msg.f); tally(); } });
   coop.on('votes', (msg) => { if (!host() && Array.isArray(msg.n)) { S.votes = new Set(msg.n); paintVote(); } });
   // 新的一局（主机重开、读档）：结束、投票都清掉
   G.events?.on?.('coop:start', () => { S.over = false; S.votes.clear(); S.boardSent = false; paintVote(); if (self.down) getUp(true); });
-  G.events?.on?.('coop:peer', () => { if (host() && S.over) tally(); paintVote(); });
+  // 投票的时候有人进来：把「结束了」再发一遍（新来的也看到阵亡页、能投票——不然票数永远凑不齐）
+  G.events?.on?.('coop:peer', (msg) => {
+    // 你一个人阵亡了、停在阵亡页，这时候有人进来：算整个房间结束（一起投票重来），不然他进的是一局没人主持的死局
+    if (host() && !S.over && msg?.ev === 'join' && G.game?.state === 'dead') { S.over = true; S.why = 'down'; S.votes.clear(); S.hostAct = null; }
+    if (host() && S.over) { if (msg?.ev === 'join') coop.send('over', { why: S.why }, 'all'); tally(); }
+    paintVote(); paintPause();
+  });
 
   // ---- 登机：谁走到登机门都算，主机让大家一起上（倒着的扶起来带上）----
   coop.boardHook = () => {
@@ -275,12 +310,35 @@ export function createCoopRules(G, { coop, squad = null, siege = null, director 
     }
   }
 
+  // ---- 路障：主机说了算（丧尸在主机上算）。客户端摆的报给主机（操作字段 wall），主机核对离他不远就立起来；立着的墙随快照发给大家（快照字段 walls）----
+  const walls = siege?.walls;
+  if (walls?.net) {
+    let sig = '', n = 0;
+    coop.extendInput('wall', {
+      write() { const o = walls.net.out.splice(0, 2); return o.length ? o : undefined; },
+      read(seat, v) {
+        if (!host() || !Array.isArray(v)) return;
+        const m = squad?.byId(ROLES[seat]); if (!m?.pos) return;
+        for (const a of v.slice(0, 2)) {
+          if (!Array.isArray(a) || a.length < 4 || !a.every(Number.isFinite)) continue;
+          if (Math.hypot(a[0] - m.pos.x, a[2] - m.pos.z) > 5 || Math.abs(a[1] - m.pos.y) > 1.5) continue; // 只能摆在自己跟前
+          walls.placeAt(a[0], a[1], a[2], a[3]);
+        }
+      },
+    });
+    coop.extend('walls', {
+      write() { const l = walls.list(), now = JSON.stringify(l); if (now === sig && ++n % 40) return undefined; sig = now; return l; }, // 变了就发；没变的隔一阵也发一遍（中途加入的人要）
+      read(v) { if (coop.mode === 'client') walls.sync(v); },
+    });
+  }
+
   // ---- 角色的本事 ----
   function loadoutTick() {
-    if (!active() || S.smgGiven || R.loadout[local()] !== 'smg' || !siege?.plan) return;
+    // 看手里有没有，不记「给过了」：读档重来、重开以后武器清了，还得再给
+    if (!active() || R.loadout[local()] !== 'smg' || !siege?.plan || G.weapon?.owns?.smg) return;
     if (!(siege.state.stage > siege.plan.armsStage)) return;
-    if (G.weapon?.owns?.smg) { S.smgGiven = true; return; }
-    if (G.weapon?.grant?.('smg', { equip: false })) { S.smgGiven = true; say(`阿哲的冲锋枪也带上了 · ${G.input?.touch ? '点换枪键切换' : '按 4 换'}`, 3); }
+    const now = G.time?.t || 0; if (now - (S.smgTry ?? -9) < 1) return; S.smgTry = now;
+    if (G.weapon?.grant?.('smg', { equip: false })) { say(`阿哲的冲锋枪也带上了 · ${G.input?.touch ? '点换枪键切换' : '按 4 换'}`, 3); }
   }
 
   // ---- 倒地提示条（主机上的你）----
@@ -295,6 +353,17 @@ export function createCoopRules(G, { coop, squad = null, siege = null, director 
     downEl.querySelector('b').style.width = `${Math.round(self.revive * 100)}%`;
   }
 
+  // ---- 房主没动静了（切到后台、断网、卡住）：客户端这边提示一句，不然只看到所有东西定住，不知道怎么回事 ----
+  let stallEl = null;
+  function paintStall() {
+    if (!ui || typeof document === 'undefined') return;
+    const on = coop.mode === 'client' && coop.stall > R.stall && (G.game?.state === 'playing' || G.game?.state === 'paused');
+    if (!stallEl && !on) return;
+    if (!stallEl) { stallEl = document.createElement('div'); stallEl.className = 'jm-coop-stall'; (ui.querySelector('.hud') || ui).appendChild(stallEl); }
+    stallEl.hidden = !on;
+    if (on) stallEl.textContent = `房主没有响应 ${Math.floor(coop.stall)} 秒（可能切到了后台或者断网了）——再等等，等不到会自动换房主`;
+  }
+
   const api = {
     get active() { return active(); }, state: S,
     /** 阵亡页上点了重来（act：retry / redeploy / fresh）：和点按钮一样算一票（测试、脚本用） */
@@ -304,14 +373,16 @@ export function createCoopRules(G, { coop, squad = null, siege = null, director 
       // 房间里不止一个真人：守屋顶加量、两挺机枪、真人林医生扶人快
       if (siege) { siege.holdBoost = on ? R.hold : null; siege.twin = on; }
       if (squad) squad.net.medicMul = on ? R.medicMul : 1;
+      if (walls?.net) walls.net.remote = coop.mode === 'client' && !!coop.inRoom;
       if (!director?.riding) setCrew(on);
       if (on !== S.wasActive) { S.wasActive = on; if (!on && self.down) getUp(true); } // 只剩你一个了：倒着的直接起来（单人时没人扶）
-      if (coop.round !== S.lastRound) { S.lastRound = coop.round; S.smgGiven = false; }
       // 重新开打（阵亡页上重来、新的一局）：结束、投票、倒地都清掉
       const st = G.game?.state;
-      if (st !== S.prevState) { if (st === 'playing' && S.prevState && S.prevState !== 'paused') { S.over = false; S.votes.clear(); S.boardSent = false; S.hostRide = null; S.crewIn.clear(); paintVote(); if (self.down) getUp(true); } S.prevState = st; }
+      if (st !== S.prevState) { if (st === 'paused') paintPause(); if (st === 'playing' && S.prevState && S.prevState !== 'paused') { S.over = false; S.votes.clear(); S.boardSent = false; S.hostRide = null; S.crewIn.clear(); paintVote(); if (self.down) getUp(true); } S.prevState = st; }
+      paintStall();
       if (!on) { if (ui) ui.classList.toggle('jm-cabin', false); paintDown(); return; }
-      const playing = G.game?.state === 'playing';
+      // 联机时暂停只停你自己（run.js）：主机暂停着，倒地、全倒、登机这些照常判
+      const playing = G.game?.state === 'playing' || G.game?.state === 'paused';
       if (host() && playing) {
         if (self.down) {
           freeze();
@@ -322,7 +393,9 @@ export function createCoopRules(G, { coop, squad = null, siege = null, director 
         // 三个都倒下了：过一会儿整个房间结束
         if (!director?.riding && !S.over && allDown(states())) { if ((S.overT += dt) >= R.over.delay) roomOver('down'); } else S.overT = 0;
         // 有人走到登机门了（主机自己、或者客户端请的）：倒着的扶起来，叫大家一起上
-        if (director?.phase === 'board' && !S.boardSent) { S.boardSent = true; reviveAll(); coop.send('boardAll', { twin: !!director.crew?.twin }, 'all'); }
+        if ((director?.phase === 'board' || director?.phase === 'ride') && !S.boardSent) { S.boardSent = true; reviveAll(); coop.send('boardAll', { twin: !!director.crew?.twin }, 'all'); }
+        // 直升机被打下来了：整个房间这一局结束，大家一起看阵亡页、投票重来（以前只有主机自己阵亡，别人的飞机悬在半空不动）
+        if (director?.phase === 'crash' && !S.over) roomOver('crash');
         if (director?.phase === 'none') S.boardSent = false;
       }
       if (coop.mode === 'client' && coop.down && playing) freeze();
@@ -338,7 +411,7 @@ export function createCoopRules(G, { coop, squad = null, siege = null, director 
     dispose() {
       if (typeof document !== 'undefined') document.removeEventListener('click', onClick, true);
       if (G.player && baseDamage) G.player.damage = baseDamage;
-      delete G.rewardMul; voteEl?.remove(); lobbyBtn?.remove(); downEl?.remove(); coop.boardHook = null;
+      delete G.rewardMul; delete G.downed; voteEl?.remove(); lobbyBtn?.remove(); downEl?.remove(); pauseEl?.remove(); stallEl?.remove(); coop.boardHook = null;
     },
   };
   return api;

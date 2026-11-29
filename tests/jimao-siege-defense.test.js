@@ -57,3 +57,20 @@ test('路障：发几个摆几个、摆在面前；丧尸碰上被推回去、�
   G.physics.groundHeight = () => 5; B.give(1); assert.equal(B.place(), null); assert.ok(msgs.some((t) => /摆不下/.test(t)));
   B.reset(); assert.equal(B.count, 0); assert.equal(B.walls.length, 0); B.dispose(); assert.equal(scene.children.length, 0);
 });
+
+test('路障联机：客户端摆的只记一笔请求（墙由主机立）；主机 placeAt 立起来、list 给名单；客户端 sync 照名单立 / 倒，不推丧尸', () => {
+  const mkG = () => ({ player: { pos: new THREE.Vector3(0, 0, 0), yaw: 0 }, game: { state: 'playing' }, hud: { message() {} }, events: { emit() {} }, physics: { groundHeight: () => 0 } });
+  const shoved = [], pool = [{ active: true, alive: true, kind: 'walker', pos: new THREE.Vector3(0.3, 0, -DEFENSE.wall.ahead - 0.6), shove() { shoved.push(1); return true; } }];
+  const H = createBarricades(mkG(), { scene: new THREE.Group(), zombies: { pool: [] } }), C = createBarricades(mkG(), { scene: new THREE.Group(), zombies: { pool } });
+  H.enabled = true; C.enabled = true; C.net.remote = true; C.give(2);
+  assert.equal(C.place(), null); assert.equal(C.count, 1, '手里的照扣'); assert.equal(C.walls.length, 0, '自己这边先不立'); assert.equal(C.net.out.length, 1);
+  const [x, y, z, ry] = C.net.out.shift();
+  const w = H.placeAt(x, y, z, ry); assert.ok(w); assert.ok(Math.abs(w.z + DEFENSE.wall.ahead) < 0.01);
+  assert.equal(H.placeAt(NaN, 0, 0, 0), null, '坏数据不认');
+  const list = JSON.parse(JSON.stringify(H.list())); assert.equal(list.length, 1);
+  C.sync(list); assert.equal(C.walls.filter((q) => q.fallT < 0).length, 1, '照名单立起来');
+  C.sync(list); assert.equal(C.walls.length, 1, '同一份名单不重复立');
+  C.update(0.4); assert.equal(shoved.length, 0, '客户端不推丧尸（木偶）'); assert.equal(C.walls[0].hp, DEFENSE.wall.hp);
+  C.sync([]); assert.ok(C.walls[0].fallT >= 0, '主机那边塌了：这边也倒');
+  H.dispose(); C.dispose();
+});

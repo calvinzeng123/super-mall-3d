@@ -119,7 +119,7 @@ export function createSupplies(G, { scene, ui = null, actions = null, ammo = nul
   /** 按了治疗键：挑一样开始用。返回用的是哪样（null = 没用上） */
   function heal() {
     const p = player();
-    if (!enabled || busy || !p?.alive) return null;
+    if (!enabled || busy || !p?.alive || G.downed) return null; // 联机倒在地上的时候用不了（以前白白用掉一个）
     const kind = healChoice(p.health, maxHp(), inv, P);
     if (!kind) { if (tellT <= 0) { tellT = 1.5; say(inv.medkit + inv.pills > 0 ? '不用治——血是满的' : '身上没有医疗用品', 1.6); } return null; }
     busy = { kind, t: 0, time: P[kind].time };

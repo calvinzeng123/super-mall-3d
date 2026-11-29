@@ -310,3 +310,56 @@ test('只听主机的：客户端不认别的座位冒充主机发的规则消�
   assert.ok(B.msgs.some((t) => t.startsWith('scriptx 加入了')), '提示里的名字洗过'); assert.equal(B.squad.byId('lin').label, 'b坏/b');
   for (const w of [A, B, C]) w.coop.dispose(); net.pump();
 });
+
+// ---------------------------------------------------------------- 第九轮（复检）补的
+test('大厅里（还没开打）房主走了：只是换人当房主，不发开局——别人不会被拉进一局没人主持的空场', () => {
+  const { net, ws: [A, B, C], code } = trio(3);
+  B.coop.join(code, '乙'); net.pump(); C.coop.join(code, '丙'); net.pump();
+  A.coop.leave(); net.pump(); net.pump();
+  assert.equal(B.coop.mode, 'host'); assert.equal(B.coop.started, false);
+  assert.equal(B.G.game.state, 'title'); assert.equal(C.G.game.state, 'title', '丙还在大厅里等');
+  assert.equal(net.rooms.get(code).state.started, false, '服务器上也没开打');
+  // 新房主按开始：照常开
+  B.coop.start(); net.pump(); assert.equal(C.G.game.state, 'playing'); assert.deepEqual(C.siege.plan, B.siege.plan);
+  for (const w of [A, B, C]) w.coop.dispose(); net.pump();
+});
+
+test('中途加入：关卡先补到主机那一步，再站到自己那个角色身上（以前先站过去，本地关卡还在开局那一段，被拉回开局的店里）', () => {
+  const { net, ws: [A, B], run, code } = trio(2);
+  A.coop.start(); net.pump(); run(0.3, [A]);
+  for (let i = 0; i < 3; i++) A.G.game.debugCut();
+  let stageWhenPlaced = -1, forgot = 0; B.G.events.on('coop:placed', () => { stageWhenPlaced = B.siege.state.stage; });
+  B.siege.forgetLeash = () => { forgot++; };
+  B.coop.join(code, '乙'); net.pump(); run(0.6);
+  assert.equal(stageWhenPlaced, 3, '站过去的时候步数已经跟上了'); assert.equal(forgot, 1, '以前记的「上一个站得住的地方」作废');
+  assert.ok(B.player.pos.distanceTo(A.squad.byId('zhe').pos) < 1.5, '站在阿哲那儿');
+  for (const w of [A, B]) w.coop.dispose(); net.pump();
+});
+
+test('房主卡住了、服务器把房主换给别人：老房主接着当客户端打（不重开、人在原地），丧尸和关卡改听新房主的', () => {
+  const { net, ws: [A, B], run, code } = trio(2);
+  B.coop.join(code, '乙'); net.pump(); A.coop.start(); net.pump(); run(0.5);
+  let starts = 0; const s0 = A.G.game.start.bind(A.G.game); A.G.game.start = (...a) => { starts++; return s0(...a); };
+  const at = A.player.pos.clone();
+  net.rooms.get(code).state.hostSeen = Date.now() - 60000; // 房主一分钟没动静了
+  run(0.3, [B]); // 乙的操作到了服务器：换房主（老房主这几帧没动——卡住了）
+  assert.equal(B.coop.mode, 'host'); assert.equal(A.coop.mode, 'client'); assert.equal(A.coop.started, true);
+  assert.equal(A.zombies.puppet, true); assert.equal(A.siege.follow, true); assert.equal(starts, 0, '不重开');
+  const z = B.enemies.spawn('zombie', near(B.player.pos, 8), { kind: 'walker', hunt: true }); assert.ok(z);
+  run(1.2);
+  const i = B.zombies.pool.indexOf(z); assert.ok(A.zombies.pool[i].active, '老房主那边看得到新房主放的丧尸');
+  assert.ok(A.player.pos.distanceTo(at) < 0.5, '人还在原地'); assert.ok(B.squad.byId('lead').remote, '新房主上主角照老房主走');
+  B.G.game.debugCut(); run(0.4); assert.equal(A.siege.state.stage, 1, '步数跟着新房主');
+  for (const w of [A, B]) w.coop.dispose(); net.pump();
+});
+
+test('打完一局（结算页）：过几秒房间回到「没开打」——之后进来的人在大厅里等，不会被拉进打完的那一局', () => {
+  const { net, ws: [A, B, C], run, code } = trio(3);
+  B.coop.join(code, '乙'); net.pump(); A.coop.start(); net.pump(); run(0.4, [A, B]);
+  A.G.game.state = 'complete'; run(COOP.endAfter - 1, [A, B]); assert.equal(net.rooms.get(code).state.started, true, '结算页刚出来：还算这一局');
+  run(1.5, [A, B]);
+  assert.equal(net.rooms.get(code).state.started, false); assert.equal(A.coop.started, false); assert.equal(B.coop.started, false);
+  C.coop.join(code, '丙'); net.pump(); assert.equal(C.G.game.state, 'title', '后来的人不自动开局');
+  A.coop.start(); net.pump(); assert.equal(C.G.game.state, 'playing'); assert.equal(B.coop.started, true);
+  for (const w of [A, B, C]) w.coop.dispose(); net.pump();
+});

@@ -9,6 +9,7 @@ export const COOP_SERVER = Object.freeze({
   dev: 'ws://127.0.0.1:8787',
   timeout: 6000, // 连多久没连上算失败（毫秒）
   ping: 5000, // 多久发一次心跳（毫秒；服务器直接回 pong，不叫醒房间）
+  dead: 16000, // 这么久（毫秒）一个字都没收到（心跳的回音也没有）：连接其实已经断了（断网但浏览器还没发现），当它断了
 });
 
 /** 用哪个服务器：返回 ws(s):// 开头的地址，没有就是 null（还没上线） */
@@ -57,7 +58,14 @@ export function createRoomClient({ url, code, name = '', id = '', want = 'join',
     // 心跳：平时发文本 ping（运行时直接回，不叫醒房间）；隔一次发一条带时间的 JSON ping，量来回延迟（大厅名单上的「延迟」），量到了报给服务器（meta）
     let beat = 0, told = null, toldAt = 0;
     const measure = () => { try { ws.send(JSON.stringify({ t: 'ping', c: Date.now() })); } catch { /* */ } };
-    ws.onopen = () => { opened = true; setTimeout(measure, 300); pingT = setInterval(() => { try { if (++beat % 2) ws.send('ping'); else measure(); } catch { /* */ } }, P.ping); };
+    // 连接死没死：每次心跳看一眼多久没收到东西了。页面被冻住（切到后台）回来的那一下不算——定时器自己就晚了，先重新数
+    let lastIn = Date.now(), lastBeat = Date.now();
+    const dead = () => { if (done) return; done = true; clearInterval(pingT); clearInterval(failT); try { ws.close(4008, 'timeout'); } catch { /* */ } emit('closed', { code: 4008, why: 'timeout' }); };
+    ws.onopen = () => { opened = true; lastIn = lastBeat = Date.now(); setTimeout(measure, 300); pingT = setInterval(() => {
+      const t = Date.now(); if (t - lastBeat > P.ping * 2.5) lastIn = t; lastBeat = t;
+      if (welcomed && t - lastIn > P.dead) { dead(); return; }
+      try { if (++beat % 2) ws.send('ping'); else measure(); } catch { /* */ }
+    }, P.ping); };
     const onPong = (msg) => {
       if (!Number.isFinite(msg.c)) return;
       const rtt = Math.max(0, Date.now() - msg.c); stats.rtt = stats.rtt === null ? rtt : Math.round(stats.rtt * 0.6 + rtt * 0.4);
@@ -65,6 +73,7 @@ export function createRoomClient({ url, code, name = '', id = '', want = 'join',
       emit('rtt', stats.rtt);
     };
     ws.onmessage = (ev) => {
+      lastIn = Date.now();
       const text = typeof ev.data === 'string' ? ev.data : ''; if (!text || text === 'pong') return;
       stats.recv++; stats.bytesIn += text.length;
       let msg; try { msg = JSON.parse(text); } catch { return; }

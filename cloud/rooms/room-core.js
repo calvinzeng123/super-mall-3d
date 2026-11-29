@@ -24,6 +24,8 @@ export const ROOM = Object.freeze({
   server: Object.freeze(['welcome', 'peer', 'host', 'full', 'taken', 'nope', 'slow', 'err', 'pong', 'need']),
   // 大厅名单上的延迟（毫秒，客户端自己量了报上来）最多记多少；只有延迟变了的时候，同一个人隔多久才广播一次（准备 / 取消准备马上广播）
   pingMax: 9999, metaEvery: 3000,
+  // 开打以后房主这么久（毫秒）一条消息都没发（切到后台被系统冻住、断网但连接还挂着、卡死），别人还在发操作：把房主换给那个还在发的人
+  hostStall: 8000,
 });
 
 const ROLES = ['主角', '阿哲', '林医生'];
@@ -38,17 +40,20 @@ const cleanId = (s) => String(s ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 2
  */
 export function createRoomCore({ code = '', now = () => Date.now(), persist = () => {}, P = ROOM } = {}) {
   const seats = new Array(P.max).fill(null); // 每个座位上的连接
-  const S = { code, host: -1, started: false, start: null, key: null, keyAt: 0, created: now() };
+  const S = { code, host: -1, started: false, start: null, key: null, keyAt: 0, created: now(), hostSeen: now() };
   const meta = new WeakMap(); // conn → { seat, name, id, host, bucket, last, drops }
 
-  const players = () => seats.map((c, seat) => { if (!c) return null; const m = meta.get(c); return { seat, name: m.name, id: m.id, host: seat === S.host, role: roleName(seat), ready: !!m.ready, ping: m.ping ?? null }; }).filter(Boolean);
+  const players = () => seats.map((c, seat) => { if (!c) return null; const m = meta.get(c); return { seat, name: m.name, host: seat === S.host, role: roleName(seat), ready: !!m.ready, ping: m.ping ?? null }; }).filter(Boolean); // 本机 id 不往外发（只有服务器用它认「同一台机器又连上来了」）
   const send = (c, msg) => { try { c.send(typeof msg === 'string' ? msg : JSON.stringify(msg)); } catch { /* 断了的连接：等 close 事件收拾 */ } };
   const all = (msg, except = null) => { const text = JSON.stringify(msg); for (const c of seats) if (c && c !== except) send(c, text); };
-  const save = (c) => { const m = meta.get(c); try { c.save?.({ code: S.code, seat: m.seat, name: m.name, id: m.id, host: m.seat === S.host, started: S.started, start: S.start }); } catch { /* 存不了不影响 */ } };
+  const save = (c) => { const m = meta.get(c); try { c.save?.({ code: S.code, seat: m.seat, name: m.name, id: m.id, host: m.seat === S.host, started: S.started, start: S.start, ready: !!m.ready, ping: m.ping ?? null }); } catch { /* 存不了不影响 */ } };
   const saveAll = () => { for (const c of seats) if (c) save(c); };
 
   /** 来了一个人。want：'create'（建房，房间里要没人）/ 'join'（加入，房间里要有人）/ 'any'。返回座位号，进不来返回 -1 */
   function join(c, { name = '', id = '', want = 'any' } = {}) {
+    // 同一台机器又连上来了（断线重连，老连接还半挂着没断干净）：老的那条先请走，不然一个人占两个座位，或者明明只有两个人却说满了
+    const mine = cleanId(id);
+    if (mine) for (const o of seats) if (o && o !== c && meta.get(o)?.id === mine) { leave(o); try { o.close?.(4002, 'replaced'); } catch { /* 已经断了 */ } }
     const n = seats.filter(Boolean).length;
     if (want === 'create' && n > 0) { send(c, { t: 'taken' }); c.close?.(4001, 'taken'); return -1; }
     if (want === 'join' && n === 0) { send(c, { t: 'nope' }); c.close?.(4004, 'nope'); return -1; }
@@ -56,7 +61,7 @@ export function createRoomCore({ code = '', now = () => Date.now(), persist = ()
     if (seat < 0) { send(c, { t: 'full' }); c.close?.(4003, 'full'); return -1; }
     seats[seat] = c;
     meta.set(c, { seat, name: clean(name), id: cleanId(id), tokens: P.burst, last: now(), drops: 0 });
-    if (S.host < 0) S.host = seat; // 第一个进来的是主机
+    if (S.host < 0) { S.host = seat; S.hostSeen = now(); } // 第一个进来的是主机
     save(c);
     // 中途加入：开局信息和最近一帧完整快照一起给（主机收到 peer join 以后还会马上再发一帧完整的）
     send(c, { t: 'welcome', seat, host: S.host, code: S.code, players: players(), started: S.started, start: S.start, snap: S.started ? S.key : null, keyAge: S.key ? now() - S.keyAt : null });
@@ -71,7 +76,7 @@ export function createRoomCore({ code = '', now = () => Date.now(), persist = ()
     const left = seats.filter(Boolean);
     if (!left.length) { Object.assign(S, { host: -1, started: false, start: null, key: null, keyAt: 0 }); persist('start', null); return; }
     let migrated = false;
-    if (m.seat === S.host) { S.host = seats.findIndex(Boolean); migrated = true; S.key = null; }
+    if (m.seat === S.host) { S.host = seats.findIndex(Boolean); migrated = true; S.key = null; S.hostSeen = now(); }
     all({ t: 'peer', ev: 'leave', seat: m.seat, name: m.name, players: players(), host: S.host });
     if (migrated) { all({ t: 'host', seat: S.host, reason: 'migrate' }); saveAll(); }
   }
@@ -93,6 +98,13 @@ export function createRoomCore({ code = '', now = () => Date.now(), persist = ()
     let msg; try { msg = JSON.parse(text); } catch { send(c, { t: 'err', why: 'json' }); return; }
     if (!msg || typeof msg !== 'object' || Array.isArray(msg) || typeof msg.t !== 'string') return;
     if (P.server.includes(msg.t)) return; // 冒充服务器的
+    if (isHost) { if (msg.t !== 'ping' && msg.t !== 'meta' && msg.t !== 'name') S.hostSeen = now(); } // 心跳、改名不算「有动静」：页面卡死 / 游戏循环停了的时候定时器还可能在跑
+    // 开打以后房主没动静了，这个人还在发操作：把房主换给他（老房主回来以后当客户端接着打；客户端那边 coop.js 的 host 消息里处理）
+    else if (S.started && msg.t === 'i' && now() - S.hostSeen > P.hostStall) {
+      S.host = m.seat; S.key = null; S.hostSeen = now();
+      all({ t: 'host', seat: S.host, reason: 'stall' }); saveAll();
+      return; // 这一条操作本来是发给老房主的：不要了
+    }
     // 不是主机：只认那几种操作，只发给主机（不许广播、不许点名发给别人）
     if (!isHost && msg.t !== 'ping' && msg.t !== 'name' && msg.t !== 'meta' && !P.peer.includes(msg.t)) return;
     switch (msg.t) {
@@ -102,15 +114,15 @@ export function createRoomCore({ code = '', now = () => Date.now(), persist = ()
         const ready = typeof msg.ready === 'boolean' ? msg.ready : m.ready, pingIn = Number(msg.ping);
         const ping = Number.isFinite(pingIn) && pingIn >= 0 ? Math.min(P.pingMax, Math.round(pingIn)) : m.ping;
         const readyChanged = !!ready !== !!m.ready, pingChanged = ping !== m.ping;
-        m.ready = !!ready; m.ping = ping ?? null;
+        m.ready = !!ready; m.ping = ping ?? null; if (readyChanged) save(c);
         if (readyChanged || (pingChanged && (m.metaAt == null || now() - m.metaAt >= P.metaEvery))) { m.metaAt = now(); all({ t: 'peer', ev: 'meta', seat: m.seat, name: m.name, players: players(), host: S.host }); }
         return;
       }
       case 'start': { // 只有主机能开局：开局信息记下来（种子、哪栋楼……原样转给后来的人）
         if (!isHost) return;
-        S.started = true; S.start = msg; S.key = null; persist('start', msg); saveAll();
+        S.started = true; S.start = msg; S.key = null; persist('start', msg);
         for (const o of seats) if (o) meta.get(o).ready = false; // 开打了：大厅里的「准备」清掉（下一局再点）
-        all({ t: 'start', ...msg, f: m.seat }, c); return;
+        saveAll(); all({ t: 'start', ...msg, f: m.seat }, c); return;
       }
       case 'end': { if (!isHost) return; S.started = false; S.start = null; S.key = null; persist('start', null); saveAll(); all({ t: 'end', f: m.seat }, c); return; }
       case 's': { // 主机的快照：照发给别人；完整帧（k）留一份给中途加入的人
@@ -132,7 +144,8 @@ export function createRoomCore({ code = '', now = () => Date.now(), persist = ()
   /** 休眠醒来：连接还在，内存没了——按连接上存的座位、名字、主机标记、开局信息重新摆好；最近一帧完整快照没了，叫主机补一帧 */
   function restore(c, saved) {
     if (!saved || !Number.isInteger(saved.seat) || saved.seat < 0 || saved.seat >= P.max || seats[saved.seat]) return false;
-    seats[saved.seat] = c; meta.set(c, { seat: saved.seat, name: clean(saved.name), id: cleanId(saved.id), tokens: P.burst, last: now(), drops: 0 });
+    seats[saved.seat] = c; meta.set(c, { seat: saved.seat, name: clean(saved.name), id: cleanId(saved.id), tokens: P.burst, last: now(), drops: 0, ready: !!saved.ready, ping: Number.isFinite(saved.ping) ? saved.ping : null });
+    S.hostSeen = now();
     if (saved.host) S.host = saved.seat;
     if (!S.code && saved.code) S.code = saved.code;
     if (saved.started) { S.started = true; S.start = saved.start || S.start; }

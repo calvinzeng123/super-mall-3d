@@ -126,3 +126,16 @@ test('连房间：没有服务器地址、连不上都报 offline（大厅显示
   assert.ok(c.send({ t: 'i', p: [1] })); assert.equal(c.stats.sent, 1); assert.ok(c.stats.bytesIn > 20); assert.equal(c.stats.byType['>i'].n, 1);
   c.close();
 });
+
+test('换主机以后主机的钟倒回去了（各人的钟各走各的）：旧的插值点作废，从新钟接着插值——丧尸不会定在原地等新钟追上老钟', () => {
+  const M = createMirror({ clock: createNetClock({ delay: 0.1 }) });
+  const z1 = (x) => encodeZombie(zomb({ pos: V(x, 0, 0), gen: 1 }), 4);
+  M.ingest({ ht: 100, k: 1, z: [z1(0)] }, 50); M.ingest({ ht: 100.1, z: [z1(1)] }, 50.1);
+  // 新主机的钟只有 10 秒（比老主机慢 90 秒）
+  M.ingest({ ht: 10, z: [z1(2)] }, 50.2); M.ingest({ ht: 10.1, z: [z1(3)] }, 50.3); M.ingest({ ht: 10.2, z: [z1(4)] }, 50.4);
+  const at = M.zombieAt(4, 50.45);
+  assert.ok(at.x > 3 && at.x <= 4.01, `接着往前走了：${at.x}（以前停在 1）`);
+  // 钟往前跳很多（新主机的钟比老的快）也照常
+  M.ingest({ ht: 500, z: [z1(5)] }, 50.5); M.ingest({ ht: 500.1, z: [z1(6)] }, 50.6);
+  assert.ok(M.zombieAt(4, 50.65).x > 5);
+});

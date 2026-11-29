@@ -401,6 +401,8 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
     for (let i = 0; i < steps; i++) { run('player', span / steps); L.dx = L.dy = 0; }
     L.dx = dx; L.dy = dy; // 枪的晃动还要用这一帧的转头量
   }
+  /** 联机而且房间里不止你一个真人：世界不跟着你的暂停停下来（主机停了大家都定住；客户端停了自己眼前的木偶也接着动） */
+  const netLive = () => !!coop?.inRoom && coop.mode !== 'off' && coop.humans > 1;
   const dynamic = {
     name: 'jimao-session',
     update(rawDt) {
@@ -413,23 +415,27 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       try { stick.apply(); } catch (e) { fail('stick', e, '备用摇杆出错'); }
       let active = false;
       try { active = G.game.update(dt) !== false && G.game.state !== 'title' && G.game.state !== 'paused'; } catch (e) { fail('game', e, 'game.update 出错'); }
+      // 联机（房间里不止一个真人）时暂停只停你自己：丧尸、关卡、队友、手雷照常跑——不然房主一按 Esc / 一切到别的窗口，所有人眼前都定住
+      const live = G.game.state === 'paused' && netLive(), world = active || live, running = G.game.state !== 'paused' || live;
+      G.time.net = now / 1000; // 联机对表用真实时间（游戏时间每帧最多走 0.05 秒，帧率低的主机会走慢）
       // 坐在载具上：玩家更新之前先把载具和玩家摆到这一帧的位置；用舱门机枪时步枪不更新（不开火、不显示）
-      if (active) { try { director.prePlayer(dt); } catch (e) { fail('ride', e, '载具出错'); } }
+      if (world) { try { director.prePlayer(dt); } catch (e) { fail('ride', e, '载具出错'); } }
       if (active) { try { lift.update(dt); } catch (e) { fail('lift', e, '电梯出错'); } }
       if (active) { try { stairs.update(dt); } catch (e) { fail('stairs', e, '楼梯出错'); } }
       // 寻路每帧最多算 PATH.budget 毫秒（帧率很低时减半，别再雪上加霜）
-      if (active) { try { pathfinder.update(rawDt > 0.05 ? PATH.budget / 2 : PATH.budget); } catch (e) { fail('path', e, '寻路出错'); } }
+      if (world) { try { pathfinder.update(rawDt > 0.05 ? PATH.budget / 2 : PATH.budget); } catch (e) { fail('path', e, '寻路出错'); } }
       if (active) { try { actions.pre(dt); } catch (e) { fail('actions', e, '操作补强出错'); } }
       // 联机：客户端把丧尸、队友摆到主机快照插值好的位置（之后它们的更新只摆姿势）；主机把远程玩家的位置插值好（之后队友按它走）
       if (coop) { try { coop.pre(dt); coopRules?.pre(dt); } catch (e) { fail('coop', e, '联机出错'); } }
-      if (active) { stepPlayer(dt, gap); if (!director.gunActive && !roofGun?.active) run('weapon', dt); run('enemies', dt); }
-      if (G.game.state !== 'paused') { try { actions.update(dt); } catch (e) { fail('actions', e, '手雷出错'); } }
-      if (G.game.state !== 'paused') { try { ammo.update(dt); } catch (e) { fail('ammo', e, '弹药补给出错'); } }
-      if (G.game.state !== 'paused') { try { pickup.update(dt); } catch (e) { fail('pickup', e, '拿东西的动作出错'); } }
-      if (siege && G.game.state !== 'paused') { try { siege.update(dt); } catch (e) { fail('siege', e, '丧尸围城出错'); } }
-      if (roofGun && G.game.state !== 'paused') { try { roofGun.update(dt); } catch (e) { fail('roofgun', e, '楼顶重机枪出错'); } }
-      if (supplies && G.game.state !== 'paused') { try { supplies.update(dt); } catch (e) { fail('supplies', e, '补给出错'); } }
-      if (squad && G.game.state !== 'paused') { try { squad.update(dt); } catch (e) { fail('squad', e, '队友出错'); } }
+      if (active) { stepPlayer(dt, gap); if (!director.gunActive && !roofGun?.active) run('weapon', dt); }
+      if (world) run('enemies', dt);
+      if (running) { try { actions.update(dt); } catch (e) { fail('actions', e, '手雷出错'); } }
+      if (running) { try { ammo.update(dt); } catch (e) { fail('ammo', e, '弹药补给出错'); } }
+      if (running) { try { pickup.update(dt); } catch (e) { fail('pickup', e, '拿东西的动作出错'); } }
+      if (siege && running) { try { siege.update(dt); } catch (e) { fail('siege', e, '丧尸围城出错'); } }
+      if (roofGun && running) { try { roofGun.update(dt); } catch (e) { fail('roofgun', e, '楼顶重机枪出错'); } }
+      if (supplies && running) { try { supplies.update(dt); } catch (e) { fail('supplies', e, '补给出错'); } }
+      if (squad && running) { try { squad.update(dt); } catch (e) { fail('squad', e, '队友出错'); } }
       if (routeDress) { try { routeDress.update(rawDt); } catch (e) { fail('dress', e, '沿途痕迹出错'); } }
       if (bars) { try { bars.enabled = !!siege?.enabled && !director.riding; bars.update(dt); } catch (e) { fail('bars', e, '血条出错'); } }
       // 雾：坐上直升机全退远；站在撤离那栋楼的屋面上（露天，守屋顶等飞机）退远一大半——不然三十米外楼梯口涌出来的尸群糊在雾里
@@ -438,10 +444,10 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       { const pq = app.ctx?.peopleQuality, want = siege?.enabled ? 0 : null;
         if (pq && want === 0 && pq.stats.density !== 0) { crowdWas = pq.stats.density; pq.setDensity(0); }
         else if (pq && want === null && crowdWas != null) { pq.setDensity(crowdWas); crowdWas = null; } }
-      if (G.game.state !== 'paused') { try { guide.update(dt); } catch (e) { fail('guide', e, '路线指引出错'); } }
+      if (running) { try { guide.update(dt); } catch (e) { fail('guide', e, '路线指引出错'); } }
       try { minimap.update(dt); } catch (e) { fail('minimap', e, '小地图出错'); }
       try { G.score?.update(dt); } catch (e) { fail('score', e, '得分出错'); }
-      if (G.game.state !== 'paused') { run('fx', dt); run('mats', dt); }
+      if (running) { run('fx', dt); run('mats', dt); }
       // 任务物件动画、歼灭任务增援；撤离时镜头登机、坐进直升机 / 接应车里（missions.js 给出位置、朝向和压暗）
       try {
         const view = director.update(dt);
@@ -469,6 +475,26 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
     },
   };
   ctx.dynamic.push(dynamic);
+  // 联机当主机时切到别的标签页：浏览器不再调每帧（rAF 停了），丧尸和快照都停，别人眼前全定住。
+  // 拿一个 Worker 当节拍器（后台标签页里主线程的定时器被压到一秒一次，Worker 的不压），每 50 毫秒照样走一帧世界（不画）
+  let bg = null, bgLast = 0, bgUrl = null;
+  const bgStop = () => { if (bg) { try { bg.terminate(); } catch { /* */ } bg = null; } if (bgUrl) { try { URL.revokeObjectURL(bgUrl); } catch { /* */ } bgUrl = null; } };
+  const bgSync = () => {
+    const want = typeof document !== 'undefined' && document.hidden && netLive() && coop.mode === 'host' && G.game.state !== 'title';
+    if (!want) { bgStop(); return; }
+    if (bg || typeof Worker === 'undefined') return;
+    try {
+      bgUrl = URL.createObjectURL(new Blob(['setInterval(function(){postMessage(0)},50)'], { type: 'text/javascript' }));
+      bg = new Worker(bgUrl); bgLast = performance.now();
+      bg.onmessage = () => {
+        if (!document.hidden || !netLive() || coop.mode !== 'host') { bgStop(); return; }
+        const t = performance.now(), dt = Math.min(0.25, (t - bgLast) / 1000); bgLast = t;
+        try { dynamic.update(dt); } catch (e) { fail('bg', e, '后台运行出错'); }
+      };
+      bg.onerror = bgStop;
+    } catch { bgStop(); }
+  };
+  if (coop && typeof document !== 'undefined') { document.addEventListener('visibilitychange', bgSync); for (const n of ['coop:peer', 'coop:join', 'coop:leave', 'coop:host']) G.events?.on?.(n, bgSync); }
   // 世界画完以后画枪：清掉深度，用枪自己的相机画枪那一层。环境反射调亮一点（原游戏也这样，暗色金属才看得出质感）
   // 丧尸围城的停电场景（blackout.js）：天黑、室内只留应急亮度、手电、薄雾；零点突围不开
   const blackout = createBlackout({ app, scene, camera, viewLayer: VIEW_LAYER });
@@ -573,6 +599,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
     G, layoutEditor,
     dispose() {
       ctx.dynamic.splice(ctx.dynamic.indexOf(dynamic), 1);
+      bgStop(); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', bgSync);
       for (const f of [drawView, finish]) ctx.afterRender.splice(ctx.afterRender.indexOf(f), 1);
       env.render = baseRender; grade.dispose(); tuning.dispose(); layoutEditor.dispose(); hudLayout.dispose(); keybinds.dispose(); diag.dispose(); stick.dispose();
       if (gunTimer) clearInterval(gunTimer); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); home.dispose(); settingsPage?.dispose(); coop?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();

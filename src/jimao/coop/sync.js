@@ -204,7 +204,11 @@ export function createMirror({ clock = createNetClock() } = {}) {
       const out = { spawn: [], gone: [], kills: [], key: !!msg.k };
       if (!keyed && !msg.k) return out; // 还没收到完整帧：增量对不上，先不要
       if (msg.k) keyed = true;
-      const T = msg.ht; hostT = T; clock.sample(T, localT);
+      const T = msg.ht;
+      // 主机的钟倒回去了（换了主机——各人的钟各走各的，新主机的可能比老主机的慢几十秒）：旧的插值点全作废，从这一帧重新对表。
+      // 不然新来的每一帧都比缓冲里最后一帧「早」，全被丢掉，丧尸和人定在原地直到新钟追上老钟
+      if (hostT > 0 && T < hostT - 0.5) { clock.reset(); for (const e of zombies.values()) e.buf.reset(T, e.st); for (const e of chars.values()) e.buf.reset(T, e.st); }
+      hostT = T; clock.sample(T, localT);
       const seen = msg.k ? new Set() : null;
       for (const a of msg.z || []) {
         const d = decodeZombie(a); seen?.add(d.idx);
@@ -226,7 +230,7 @@ export function createMirror({ clock = createNetClock() } = {}) {
     /** 这一帧画面上丧尸 idx 该在哪（插值好的） */
     zombieAt(idx, localT, out = {}) { const e = zombies.get(idx); if (!e) return null; const t = clock.renderT(localT); return t === null ? Object.assign(out, e.st) : e.buf.sample(t, out); },
     charAt(role, localT, out = {}) { const e = chars.get(role); if (!e) return null; const t = clock.renderT(localT); return t === null ? Object.assign(out, e.st) : e.buf.sample(t, out); },
-    reset() { zombies.clear(); chars.clear(); keyed = false; clock.reset(); },
+    reset() { zombies.clear(); chars.clear(); keyed = false; hostT = 0; clock.reset(); },
   };
   return M;
 }

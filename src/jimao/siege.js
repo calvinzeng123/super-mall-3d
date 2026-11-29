@@ -1366,7 +1366,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       const at = landAt(nav, q.x, q.z, q.y + 0.6);
       if (!at || at.floor !== floor || !inArea(at) || inHome(at)) continue;
       const eye = new THREE.Vector3(p.x, p.y + 1.5, p.z), head = new THREE.Vector3(q.x, q.y + 1.5, q.z);
-      if (k < 4 && G.physics.lineOfSight?.(eye, head)) continue; // 尽量别在眼前冒出来
+      if (k < 4 && (G.physics.lineOfSight?.(eye, head) || otherHumans().some((o) => G.physics.lineOfSight?.(_eye2.set(o.x, o.y + 1.5, o.z), head)))) continue; // 尽量别在眼前冒出来（联机：谁的眼前都不行）
       spawn(q, calm ? { kind: 'walker' } : {}); return;
     }
   }
@@ -1375,12 +1375,18 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
    * 追着人却老半天没靠近的（隔着两层以上 / 60 米外）。人看得见的不收。阳台上的、清扫的不归这里管；
    * 爬楼摆的：走远了发呆的由 floorsTick 收；困住的、追不上的，那一层还没打过就换个地方站好（reseat），打过了才收
    */
+  /** 联机时别的真人（主机上：远程玩家顶替的队友）站在哪——回收、「别在眼前冒出来」不能只看房主一个人 */
+  const otherHumans = () => (G.squad?.everyone || []).filter((m) => m.remote && m.pos && !m.down).map((m) => m.pos);
+  const _eye2 = new THREE.Vector3();
   function recycle(dt) {
     if ((S.recycleT -= dt) > 0) return;
     S.recycleT = SIEGE.recycle.every;
     const p = G.player.pos, A = SIEGE.ambient, R = SIEGE.recycle; _eye.set(p.x, p.y + 1.5, p.z);
+    const others = otherHumans();
     for (const z of zalive()) {
       if (z.fixed || z.sweep) continue;
+      // 联机：离别的真人近（同一段楼层、ambient.drop 米内）或者他看得见的，不归这儿收——不然队友跟前的丧尸因为「离房主远」凭空没了
+      if (others.length && others.some((o) => (Math.hypot(z.pos.x - o.x, z.pos.z - o.z) < A.drop && Math.abs(z.pos.y - o.y) < 9) || G.physics.lineOfSight?.(_eye2.set(o.x, o.y + 1.5, o.z), _head.set(z.pos.x, z.pos.y + 1.5, z.pos.z)))) { z._best = Infinity; z._slowT = 0; continue; }
       const d = Math.hypot(z.pos.x - p.x, z.pos.z - p.z), dy = Math.abs(z.pos.y - p.y);
       if (!z.seed && !z.hunt && z.zs === 'idle' && (d > A.drop || dy > 9)) { z._deactivate(); continue; }
       let slow = false;
@@ -2579,6 +2585,8 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     get follow() { return follow; }, set follow(v) { follow = !!v; },
     /** 联机：下一局抽关卡用这个随机数（一次性） */
     useRng(r) { nextRng = typeof r === 'function' ? r : null; },
+    /** 被别处直接挪了位置（联机中途加入：站到自己那个角色身上）：以前记的「上一个站得住的地方」都作废，不然下一帧被拉回开局那儿 */
+    forgetLeash() { S.hasInside = false; S.hasSafe = false; S.hasFloor = false; S.run = null; },
     /** 联机：指定撤离哪栋楼（'A' / 'T1'；null = 按比例抽），和网址 ?tower= 一样；主机把自己的设置发给大家 */
     get towerPick() { return forceTower; }, set towerPick(v) { forceTower = v || null; },
     /**

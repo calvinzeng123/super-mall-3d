@@ -123,6 +123,7 @@ export const LOBBY_CSS = `
 .jm-lobby .code { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .jm-lobby .code b { font: 700 42px/1 var(--lb-mono); letter-spacing: .14em; color: var(--lb-gold); text-shadow: 0 0 14px rgba(214, 195, 90, .3); user-select: all; }
 .jm-lobby .code .btn { min-height: 30px; padding: 0 10px; font-size: 12px; }
+.jm-lobby input.txt.link { height: 26px; margin: 6px 0 8px; font: 11px/1 var(--lb-mono); color: var(--lb-dim, #9aa08c); text-overflow: ellipsis; }
 .jm-lobby .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 10px 0 0; font-size: 12px; }
 .jm-lobby .facts dt { color: var(--lb-dim); }
 .jm-lobby .facts dd { margin: 0; text-align: right; font-family: var(--lb-mono); }
@@ -198,9 +199,10 @@ const RECENT_KEY = 'jimao-mp-recent', RECENT_MAX = 8;
 
 /**
  * 关大厅（✕ / Esc）时怎么办：exitOnClose（coop.js 给：从首页「联机 · 三人」入口或邀请链接进来、这一局还没开打）且不在房间里（inRoom：连着或正在连）
- * → 'exit'（回首页主菜单）；别的情况 → 'hide'（只收起大厅，和以前一样）。纯函数，s 就是大厅的 state()。
+ * → 'exit'（回首页主菜单）；exitOnClose 但人在房间里 → 'stay'（不关：这时候大厅后面只有一段没有任何按钮的镜头，收起来就卡在那儿了，要先离开房间或者等房主开始）；
+ * 别的情况（已经开打）→ 'hide'（只收起大厅，和以前一样）。纯函数，s 就是大厅的 state()。
  */
-export function lobbyDismiss(s = {}) { return s.exitOnClose && !s.inRoom ? 'exit' : 'hide'; }
+export function lobbyDismiss(s = {}) { return s.exitOnClose ? (s.inRoom ? 'stay' : 'exit') : 'hide'; }
 
 /**
  * ui：游戏界面根；state()：现在的房间状态（coop.js 给）；create(name) / join(code, name) / start() / leave() / rename(name) / ready(on)：回调。
@@ -236,6 +238,8 @@ export function createLobby({ ui, storage = null, params = {}, state, create, jo
         <div data-v="room" hidden>
           <div class="box"><h4>房间码</h4>
             <div class="code"><b data-v="code"></b><button class="btn" data-a="copy">复制邀请</button></div>
+            <input class="txt link" data-v="link" readonly aria-label="邀请链接" spellcheck="false">
+            <label for="jm-mp-name2">我的昵称</label><input id="jm-mp-name2" class="txt" data-v="name2" maxlength="16" autocomplete="nickname" spellcheck="false">
             <dl class="facts"><dt>模式</dt><dd>丧尸围城 · 合作</dd><dt>人数</dt><dd data-v="count"></dd><dt>准备</dt><dd data-v="ready"></dd><dt>奖励</dt><dd data-v="bonus"></dd></dl>
           </div>
           <div class="box">
@@ -272,6 +276,11 @@ export function createLobby({ ui, storage = null, params = {}, state, create, jo
   codeIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doJoin(); } });
   nameIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); nameIn.blur(); } });
   nameIn.addEventListener('change', () => { if (state().code && state().connected) rename(name()); });
+  // 进了房间以后也能改名（点邀请链接进来的没机会先填，名单上是随机的「玩家 NN」）；邀请链接放在一个能长按 / 全选的框里（复制按钮在有些浏览器里用不了）
+  const name2 = $('[data-v="name2"]'), linkIn = $('[data-v="link"]');
+  name2.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); name2.blur(); } });
+  name2.addEventListener('change', () => { const n = name2.value.trim().slice(0, 16); if (!n) { name2.value = nameIn.value; return; } nameIn.value = n; rename(name()); });
+  linkIn.addEventListener('focus', () => { try { linkIn.select(); } catch { /* */ } });
   function doJoin(c = codeIn.value) {
     if (!/^[0-9]{4}$/.test(c)) { pin.classList.add('bad'); say('房间码是 4 位数字', true); codeIn.focus(); return; }
     join(c, name());
@@ -293,7 +302,7 @@ export function createLobby({ ui, storage = null, params = {}, state, create, jo
     if (row) { const c = row.dataset.code; if (e.target.closest('[data-a="rjoin"]')) { setCode(c); doJoin(c); return; } setCode(c); pick = +row.dataset.i; paintRows(); return; }
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'close') api.dismiss();
-    if (a === 'hide') api.close();
+    if (a === 'hide') api.dismiss();
     if (a === 'create') { retried = 0; create(name()); }
     if (a === 'join') doJoin();
     if (a === 'start') { start(); api.close(); }
@@ -306,7 +315,7 @@ export function createLobby({ ui, storage = null, params = {}, state, create, jo
   async function copyLink() {
     const url = link();
     try { await navigator.clipboard.writeText(url); say(`邀请链接已复制（房间码 ${state().code}）：${url}`); }
-    catch { say(`复制不了，手动发这个链接：${url}`); }
+    catch { say('复制不了：长按上面那一行链接，全选后复制'); try { linkIn.focus(); linkIn.select(); } catch { /* */ } }
   }
 
   function paintRows() {
@@ -343,8 +352,12 @@ export function createLobby({ ui, storage = null, params = {}, state, create, jo
   const api = {
     open() { el.hidden = false; api.render(); if (globalThis.document?.pointerLockElement) globalThis.document.exitPointerLock?.(); },
     close() { el.hidden = true; },
-    /** ✕ / Esc：没进房间、还没开打时回首页主菜单（exit 回调），否则只收起大厅。返回 'exit' / 'hide' */
-    dismiss() { const how = exit ? lobbyDismiss(state()) : 'hide'; if (how === 'exit') exit(); else api.close(); return how; },
+    /** ✕ / Esc：还没开打时——没进房间回首页主菜单（exit 回调），在房间里不关（提示一句）；开打以后只收起大厅。返回 'exit' / 'stay' / 'hide' */
+    dismiss() {
+      const how = exit ? lobbyDismiss(state()) : 'hide';
+      if (how === 'exit') exit(); else if (how === 'stay') say('还在房间里：先点「离开房间」，或者等房主开始游戏', true); else api.close();
+      return how;
+    },
     get isOpen() { return !el.hidden; },
     get el() { return el; },
     status(key) {
@@ -365,6 +378,9 @@ export function createLobby({ ui, storage = null, params = {}, state, create, jo
       if (!inRoom) return;
       remember(s);
       $('[data-v="code"]').textContent = s.code;
+      if (linkIn.value !== link()) linkIn.value = link();
+      if (doc.activeElement !== name2) name2.value = s.players.find((p) => p.seat === s.seat)?.name || nameIn.value;
+      $('[data-a="hide"]').hidden = !!s.exitOnClose; // 还没开打：大厅后面没有游戏可回
       const me = s.seat, host = s.host, others = s.players.filter((p) => p.seat !== host), readyN = others.filter((p) => p.ready).length;
       $('[data-v="count"]').textContent = `${s.players.length} / 3`;
       $('[data-v="ready"]').textContent = others.length ? `${readyN} / ${others.length}` : '—';
@@ -375,6 +391,7 @@ export function createLobby({ ui, storage = null, params = {}, state, create, jo
       $('[data-v="startrow"]').hidden = me !== host; startBtn.textContent = s.started ? '重新开一局（大家一起）' : others.length && readyN < others.length ? `开始游戏（${readyN}/${others.length} 已准备）` : '开始游戏';
       const hint = $('[data-v="hint"]');
       if (me !== host) hint.textContent = s.started ? '已经开打了——进入这一局，站到你扮演的那个人现在的位置。' : mine?.ready ? '已准备，等房主开始。' : '点「准备」告诉房主你好了；房主开始以后自动进入。';
+      else if (s.solo) hint.textContent = '你现在这一局是一个人开的，朋友进来只能在大厅里等：点「重新开一局」，大家一起从头打。';
       else hint.textContent = s.players.length > 1 ? (readyN >= others.length ? '人齐了，可以开始。没来的座位由电脑队友顶上。' : '等队友准备；也可以直接开始。') : '把房间码或邀请链接发给朋友。也可以直接开始，别人中途加入。';
     },
     /** 网址带 ?room=1234：打开大厅，房间码填好、直接加入（不是 4 位数字的只填进去、提示一下） */

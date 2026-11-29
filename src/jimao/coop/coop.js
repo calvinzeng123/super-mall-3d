@@ -29,10 +29,11 @@ export { LOBBY_CSS };
  * targetEvery：主机多久给每只丧尸重挑一次追谁；stick：换目标要近多少米才换（不来回摇摆）；
  * cutWait：客户端请了以后多久之内那个目标一直显示「正在拿」（等主机定；过了还没定就松开）；
  * down：客户端倒地时多久提示一次；shotRange：别人开枪的弹道画多长；
+ * endAfter：主机到了结算页多少秒以后告诉服务器这一局结束；
  * heal：客户端回血——一次最多报 max、主机那边每 every 秒最多认 budget（医疗包 + 止痛药）；wait：多久没回执就不等了；ack：主机回执在快照里带几秒
  */
 export const COOP = Object.freeze({
-  reward: 2, cutHold: 0.97, cutReach: 4.5, cutEvery: 0.6, cutWait: 1.5, targetEvery: 0.5, stick: 3, down: 3, shotRange: 30,
+  reward: 2, endAfter: 5, cutHold: 0.97, cutReach: 4.5, cutEvery: 0.6, cutWait: 1.5, targetEvery: 0.5, stick: 3, down: 3, shotRange: 30,
   heal: Object.freeze({ max: 80, budget: 110, every: 10, wait: 2.5, ack: 3 }),
   noise: Object.freeze({ rifle: SIEGE.noise.rifle, pistol: SIEGE.noise.pistol, smg: SIEGE.noise.smg, launcher: SIEGE.noise.launcher, knife: 0, axe: 0 }),
 });
@@ -65,10 +66,12 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
     heal: { hpSet: null, out: 0, seq: 0, pend: [] },
     healAck: new Map(), // 主机：座位 → { seq, t }（快照里带回执）
     liveSnap: false, // 客户端：开局以后收到过主机发来的快照了（欢迎消息里那帧是旧的，不拿它定自己站哪）
-    taken: new Set(), readyLog: new Map(), // 建房撞过的码（换码时不再抽）；大厅动态里记过的准备状态
+    rejoin: 0, rejoinT: null, taken: new Set(), readyLog: new Map(), // 建房撞过的码（换码时不再抽）；大厅动态里记过的准备状态
   };
   const inputExt = new Map(); // 客户端的操作里带的自定义字段（rules.js：直升机上的机枪朝向、机舱里站在哪）
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+  /** 对表用的时间：真实时间（run.js 每帧写 G.time.net）。游戏时间每帧最多走 0.05 秒，帧率低的那台会走慢，拿它对表别人眼里就一顿一顿的；测试里没有 net，退回游戏时间 */
+  const netT = () => G.time?.net ?? G.time?.t ?? 0;
   const pool = zombies?.pool || [];
   const emit = (t, e) => { for (const f of handlers[t] || []) { try { f(e); } catch (err) { console.error('[联机]', t, err); } } G.events?.emit?.(`coop:${t}`, e); };
   const local = () => squad?.net?.local || 'lead';
@@ -134,7 +137,7 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
     if (s && Number.isFinite(msg.ct)) {
       // 轻度核对：一下子挪了很远（坐电梯、走快速楼梯、传送）直接跳过去，不插值
       if (rec.last && (Math.hypot(s.x - rec.last.x, s.z - rec.last.z) > 6 || Math.abs(s.y - rec.last.y) > 2)) rec.buf.reset(msg.ct, s); else rec.buf.push(msg.ct, s);
-      rec.clock.sample(msg.ct, G.time?.t || 0); rec.last = s;
+      rec.clock.sample(msg.ct, netT()); rec.last = s;
       if (!m.remote) { m.remote = { ...s }; if (!m.down) m.place?.(s, wrapA(s.yaw + Math.PI)); m.target = null; }
     }
     // 他开的枪：从他的人形的枪口画弹道、出响动（围城的响动条、尸群）
@@ -212,7 +215,7 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
       entries.push([i, encodeZombie(z, i)]);
     }
     const d = C.writer.write(dt, entries, force);
-    const msg = { t: 's', ht: +(G.time?.t || 0).toFixed(3), k: d.k, z: d.z, round: C.round, stage: siege?.state?.stage ?? 0 };
+    const msg = { t: 's', ht: +netT().toFixed(3), k: d.k, z: d.z, round: C.round, stage: siege?.state?.stage ?? 0 };
     if (d.rm.length) msg.rm = d.rm;
     msg.c = CHARS.map((role) => charOf(squad?.byId(role), role)).filter(Boolean).map(encodeChar);
     const sv = JSON.stringify(siege?.followOut?.() || {}); if (d.k || sv !== C.sv) { msg.sv = JSON.parse(sv); C.sv = sv; }
@@ -233,7 +236,7 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
   let tellRide = 0;
   function onSnap(msg, stale = false) {
     if (!C.started || (msg.round !== undefined && msg.round !== C.round)) return; // 还没开局 / 上一局的
-    const res = C.mirror.ingest(msg, G.time?.t || 0);
+    const res = C.mirror.ingest(msg, netT()); C.snapAt = G.time?.real ?? G.time?.t ?? 0;
     if (!C.mirror.keyed) return;
     if (!stale) C.liveSnap = true;
     const ack = msg.ha?.[C.seat]; if (Number.isInteger(ack)) C.heal.pend = C.heal.pend.filter((q) => q.seq > ack);
@@ -312,10 +315,10 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
   }
   /** 客户端每帧：丧尸、人物摆到插值好的位置；自己的血量、倒地照主机 */
   function clientPre(dt) {
-    const t = G.time?.t || 0;
+    const t = G.time?.t || 0, nt = netT();
     for (const [idx] of C.mirror.zombies) {
       const z = pool[idx]; if (!z?.active || !z.alive) continue;
-      const s = C.mirror.zombieAt(idx, t, zState); if (!s) continue;
+      const s = C.mirror.zombieAt(idx, nt, zState); if (!s) continue;
       (z.net ||= {}); z.net.x = s.x; z.net.y = s.y; z.net.z = s.z; z.net.yaw = s.yaw; z.net.zs = s.zs; z.net.lunge = s.lunge;
       if (!((G.time?.t || 0) - (z.netHitT ?? -9) < 0.3)) z.hp = Math.max(1, s.hp * z.maxHp); // 刚打中的那一下先别被旧快照的血量顶回去
     }
@@ -324,7 +327,7 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
       if (role === local()) continue;
       const m = squad.byId(role), e = C.mirror.chars.get(role); if (!m || !e) continue;
       if (role === 'xu') { if (e.st.on && !m.joined) squad.join('xu', { x: e.st.x, y: e.st.y, z: e.st.z }); else if (!e.st.on && m.joined) squad.leave('xu'); }
-      const s = C.mirror.charAt(role, t, zState); if (!s) continue;
+      const s = C.mirror.charAt(role, nt, zState); if (!s) continue;
       const d = Math.hypot(s.x - m.pos.x, s.z - m.pos.z);
       m.speed = d < 3 && dt > 0 ? m.speed + (d / dt - m.speed) * Math.min(1, dt * 8) : s.speed;
       m.pos.set(s.x, s.y, s.z); m.yaw = s.yaw; m.pitch = s.pitch; m.down = e.st.down; m.hp = e.st.hp; m.reviveT = e.st.revive; m.healing = e.st.healing ? 1 : 0;
@@ -334,7 +337,8 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
     const me = C.mirror.chars.get(local())?.st, p = G.player;
     if (me && p) {
       // 站到自己那个角色身上：要等开局以后主机发来的快照（欢迎消息里那帧可能是好几秒前的）；站好以前也不发操作（不然主机把那个角色拉到你的出生点）
-      if (!C.placed && C.liveSnap && G.game?.state === 'playing') placeMe(me);
+      // 关卡还没补到主机那一步就先别站过去：这边的关卡还以为你在开局那一段，范围外的位置会被拉回开局的店里（连带主机那边你的角色也被拖过去）
+      if (!C.placed && C.liveSnap && G.game?.state === 'playing') { catchUp(); if (!siege?.state || siege.state.stage >= C.hostStage) placeMe(me); }
       if (me.down && !C.down) { C.down = true; C.downPos.copy(p.pos); C.downSay = 0; G.arms?.setLowered?.(1); emit('down', { seat: C.seat }); }
       else if (!me.down && C.down) { C.down = false; G.arms?.setLowered?.(0); G.hud?.message?.('你被扶起来了', 2); emit('up', { seat: C.seat }); }
       // 本地回了血（医疗包、止痛药……）：记下来报给主机；主机回执以前血量按「主机的 + 还没回执的」算，不被快照顶回去
@@ -352,8 +356,8 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
       p.pos.copy(C.downPos); p.vel?.set?.(0, 0, 0);
       if ((C.downSay -= dt) <= 0) { C.downSay = COOP.down; G.hud?.message?.('你倒下了——等队友过来，站到你跟前三秒把你扶起来', COOP.down); }
     }
-    // 跟上主机的步数（中途加入、主机做完了一步）：一帧补一步
-    if (siege?.state && G.game?.state === 'playing' && (siege.state.stage < C.hostStage)) G.game.debugCut?.();
+    // 跟上主机的步数（中途加入、主机做完了一步）
+    catchUp();
     // 自己按交互键做目标（按住的、点一下的都一样）：本地做不完——进度卡在 cutHold（guardRelays），请主机定；
     // 请了以后 cutWait 秒里一直显示「正在拿」（点一下的不会马上退回去），主机认了，下一帧快照的步数就过去了
     const relays = guardRelays();
@@ -384,12 +388,22 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
     }
     return relays;
   }
+  /** 跟上主机的步数：差几步补几步（中途加入时一口气补完，补的时候无线电、提示不出声——不然十几步的旧话排着队念一分多钟） */
+  function catchUp() {
+    if (!siege?.state || G.game?.state !== 'playing' || !(siege.state.stage < C.hostStage)) return;
+    const far = C.hostStage - siege.state.stage > 1, hud = G.hud, radio = hud?.radio, message = hud?.message;
+    if (far && hud) { hud.radio = () => {}; hud.message = () => {}; }
+    // 目标一口气做完到主机那一步（关卡那边下一帧 syncStage 一起收：开门、给枪……），步数（siege.state.stage）等它收完才跟上
+    const relays = G.game?.run?.relays || [], cut = () => relays.filter((r) => r.cut).length;
+    try { for (let k = 0; k < 64 && cut() < C.hostStage; k++) { const was = cut(); G.game.debugCut?.(); if (cut() === was) break; } }
+    finally { if (far && hud) { hud.radio = radio; hud.message = message; hud.clearRadio?.(); } }
+  }
   /** 中途加入 / 开局：站到自己扮演的那个角色现在的位置（主机那边电脑开着他走到哪儿了）；他倒着就倒着进来 */
   function placeMe(st) {
     C.placed = true; C.heal.hpSet = null;
     if (!st.on || !G.player) return;
     C.placedAt = { x: +st.x.toFixed(2), y: +st.y.toFixed(2), z: +st.z.toFixed(2), down: !!st.down };
-    G.player.pos.set(st.x, st.y, st.z); G.player.yaw = wrapA(st.yaw - Math.PI); G.player.vel?.set?.(0, 0, 0); G.physics?.forget?.(G.player.pos);
+    G.player.pos.set(st.x, st.y, st.z); G.player.yaw = wrapA(st.yaw - Math.PI); G.player.vel?.set?.(0, 0, 0); G.physics?.forget?.(G.player.pos); siege?.forgetLeash?.();
     if (st.down) { C.down = true; C.downPos.copy(G.player.pos); G.arms?.setLowered?.(1); }
     emit('placed', st);
   }
@@ -399,7 +413,7 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
     C.inputT = Math.min(C.inputT - 1 / NET.inputHz, 1 / NET.inputHz); // 减掉而不是清零：帧率不整除时也是每秒 inputHz 次
     const p = G.player; if (!p) return;
     const v = p.vel || tmp.set(0, 0, 0);
-    const msg = { t: 'i', ct: +(G.time?.t || 0).toFixed(3), p: encodeInput({ x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw, pitch: p.pitch, speed: Math.hypot(v.x, v.z), ...selfState() }) };
+    const msg = { t: 'i', ct: +netT().toFixed(3), p: encodeInput({ x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw, pitch: p.pitch, speed: Math.hypot(v.x, v.z), ...selfState() }) };
     if (C.outShots.length) msg.sh = C.outShots.splice(0, 12);
     if (C.outEv.length) msg.ev = C.outEv.splice(0, EVT.perPack);
     if (C.hits.length) msg.hit = C.hits.splice(0);
@@ -498,14 +512,15 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
   function restoreExtract() { const L = G.level; if (L?.onExtract?.coop) L.onExtract = L.onExtract.base || null; }
 
   // ---- 网络 ----
-  function connect(want, code, name) {
+  function connect(want, code, name, auto = false) {
     leave(true);
+    clearTimeout(C.rejoinT); if (!auto) C.rejoin = 0; // 自己点的加入 / 建房：重连次数重新算
     C.code = code; C.name = name;
     const url = serverUrl({ params, storage });
     const id = (() => { try { let v = storage?.getItem?.('jimao-mp-id'); if (!v) { v = randomId() + Date.now().toString(36).slice(-4); storage?.setItem?.('jimao-mp-id', v); } return v; } catch { return ''; } })();
     const room = createRoomClient({ url, code, name, id, want, WS });
     C.room = room; lobby?.status('connecting');
-    room.on('fail', ({ why }) => { if (C.room !== room) return; C.room = null; if (why === 'taken') C.taken.add(code); lobby?.status(why === 'offline' ? (url ? 'offline' : 'noserver') : why); emit('fail', { why }); });
+    room.on('fail', ({ why }) => { if (C.room !== room) return; C.room = null; if (auto) G.hud?.message?.('连不回房间：接着一个人打（队友由电脑接手）', 3.5); if (why === 'taken') C.taken.add(code); lobby?.status(why === 'offline' ? (url ? 'offline' : 'noserver') : why); emit('fail', { why }); });
     room.on('rtt', () => { if (C.room === room && lobby?.isOpen) lobby.render(); });
     room.on('welcome', (w) => {
       if (C.room !== room) return;
@@ -517,12 +532,15 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
       if (w.started && w.host !== w.seat) clientStart(w.start, w.snap);
     });
     room.on('msg', (msg) => { if (C.room === room) onMessage(msg); });
-    room.on('closed', ({ why }) => {
+    room.on('closed', ({ why, code }) => {
       if (C.room !== room) return;
       C.room = null; const wasClient = C.mode === 'client';
       becomeHost(true); lobby?.status('closed'); lobby?.render();
-      G.hud?.message?.(wasClient ? '和房间断开了：接着一个人打（队友由电脑接手）' : '房间已关闭', 3.5);
+      // 不是自己要走的（网络断了一下、服务器重启）：过一会儿自己连回去一次——连上了照「中途加入」回到这一局（站回自己那个角色身上）；连不上就接着一个人打
+      const again = code !== 4002 && code !== 1008 && code !== 1009 && C.rejoin < 2 && !!C.code;
+      G.hud?.message?.(again ? '和房间断开了：正在重新连接……' : wasClient ? '和房间断开了：接着一个人打（队友由电脑接手）' : '房间已关闭', 3.5);
       emit('leave', { why });
+      if (again) { C.rejoin++; const c = C.code, n = C.name; clearTimeout(C.rejoinT); C.rejoinT = setTimeout(() => { if (!C.room && C.mode === 'off') connect('join', c, n, true); }, 1500); }
     });
   }
   /** 名单上的名字再过一遍 clean()（服务器已经洗过；这边显示前再洗一遍） */
@@ -548,16 +566,34 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
       }
       case 'host': {
         C.host = msg.seat; lobby?.log(`房主换成了 ${nameOf(msg.seat) || '下一个人'}`, true);
-        if (msg.seat === C.seat && C.mode === 'client') { becomeHost(false); G.hud?.message?.('房主走了：现在由你主持这一局', 3.5); C.room?.send(startMsg(siege?.state?.stage || 0, true)); } // 接着这一局：别人不重开
+        if (msg.seat === C.seat && C.mode === 'client') {
+          const was = C.started; becomeHost(false); C.started = was;
+          // 还没开打（大厅里）房主就走了：只是换你当房主，不发开局（以前这儿照发，别人直接被拉进一局没人主持的空场）
+          if (was) { G.hud?.message?.('房主走了：现在由你主持这一局', 3.5); C.room?.send(startMsg(siege?.state?.stage || 0, true)); } // 接着这一局：别人不重开
+          else lobby?.log('房主走了：现在你是房主', true);
+        }
+        // 服务器把房主换给了别人（你这边太久没动静：切到后台被冻住、断网又回来）：你接着当客户端打——人站在原地，丧尸、关卡改听新房主的
+        else if (msg.seat !== C.seat && C.mode === 'host' && C.room) {
+          const was = C.started; becomeClient(); C.started = was; C.mirror.reset(); C.placed = true; C.liveSnap = false; C.down = false; C.hostStage = siege?.state?.stage || 0;
+          C.self.down = false; C.self.revive = 0; if (squad) squad.net.selfDown = false;
+          G.hud?.message?.(`你这边停了一阵：房主换成了${nameOf(msg.seat) || '队友'}，接着打`, 4);
+        }
         lobby?.render(); emit('host', msg); return;
       }
-      case 'end': return;
+      case 'end': { // 房主那边这一局打完了（结算页）：房间回到「没开打」，下一局等房主再开
+        if (C.mode !== 'client' || !fromHost(msg)) return;
+        C.started = false; lobby?.render();
+        const st = G.game?.state;
+        if (st === 'playing' || st === 'paused') { G.hud?.message?.('房主那边这一局打完了：回大厅等下一局', 4); lobby?.open(); }
+        emit('end', msg); return;
+      }
       default:
         if (C.mode === 'client' && !fromHost(msg)) return; // 客户端：别人冒充主机发的规则消息不认
         for (const f of handlers[msg.t] || []) { try { f(msg); } catch (e) { console.error('[联机]', msg.t, e); } }
     }
   }
   function leave(quiet = false) {
+    clearTimeout(C.rejoinT);
     const room = C.room; if (!room) return;
     C.room = null; room.close();
     becomeHost(true);
@@ -606,7 +642,7 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
   // 从首页「联机 · 三人」入口 / 邀请链接进来（lobbyHold）：游戏停在标题那一步（run.js 不自动开局），大厅盖在上面；
   // 没进房间就关掉大厅 = 不想联机了，回首页主菜单（exit）。开打以后（不在标题那一步了）关大厅照旧只是收起来
   lobby = ui ? createLobby({ ui, storage, params, exit: onExit,
-    state: () => ({ mode: C.mode, seat: C.seat, host: C.host, players: C.players, code: C.code, started: C.started || G.game?.state === 'playing', name: C.name, connected: !!C.room?.ready, roles: ROLES.map((r) => ROLE_NAME[r]), rtt: C.room?.stats?.rtt ?? null,
+    state: () => ({ mode: C.mode, seat: C.seat, host: C.host, players: C.players, code: C.code, started: C.started || (C.mode !== 'client' && !!G.game?.state && G.game.state !== 'title'), solo: !C.started && C.mode !== 'client' && !!G.game?.state && G.game.state !== 'title', name: C.name, connected: !!C.room?.ready, roles: ROLES.map((r) => ROLE_NAME[r]), rtt: C.room?.stats?.rtt ?? null,
       inRoom: !!C.room, exitOnClose: !!lobbyHold && !C.started && (G.game?.state ?? 'title') === 'title' }),
     create: (name) => { const code = randomCode(Math.random, C.taken); connect('create', code, name); },
     join: (code, name) => { const c = normCode(code); if (c) connect('join', c, name); },
@@ -618,7 +654,9 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
 
   const api = {
     get mode() { return C.mode; }, get seat() { return C.seat; }, get host() { return C.host; }, get code() { return C.code; }, get round() { return C.round; },
-    get inRoom() { return !!C.room; }, get room() { return C.room; }, get down() { return C.down; },
+    get inRoom() { return !!C.room; }, get room() { return C.room; }, get down() { return C.down; }, get started() { return C.started; },
+    /** 客户端：多少秒没收到主机的快照了（开打以后；主机切到后台、断网时用来提示）。不适用时 0 */
+    get stall() { return C.mode === 'client' && C.started && C.liveSnap && C.room ? Math.max(0, (G.time?.real ?? G.time?.t ?? 0) - (C.snapAt ?? 0)) : 0; },
     /** 房间里几个真人 */
     get humans() { return C.room ? humans() : 0; },
     /** 主机这台机器上的你：{ down, revive }（rules.js 写，快照照它发、丧尸照它挑目标） */
@@ -663,7 +701,7 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
         if (C.mode === 'client') { clientExtractGuard(); clientPre(dt); }
         else if (C.mode === 'host') for (const [seat, rec] of C.inputs) {
           const m = squad?.byId(roleOf(seat)); if (!m?.remote) continue;
-          const t = rec.clock.renderT(G.time?.t || 0), s = t === null ? rec.last : rec.buf.sample(t, m.remote);
+          const t = rec.clock.renderT(netT()), s = t === null ? rec.last : rec.buf.sample(t, m.remote);
           if (s && s !== m.remote) Object.assign(m.remote, s);
         }
       } finally { C.preMs = performance.now() - t0; }
@@ -673,7 +711,11 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
       if (C.mode === 'off' || !C.room) return;
       const t0 = performance.now();
       try {
-        if (C.mode === 'host') { if (C.started && humans() > 1 && G.game?.state !== 'title' && (C.snapT += dt) >= 1 / NET.snapHz - 1e-6) { C.snapT = Math.min(C.snapT - 1 / NET.snapHz, 1 / NET.snapHz); snapshot(1 / NET.snapHz); } }
+        if (C.mode === 'host') {
+          if (C.started && humans() > 1 && G.game?.state !== 'title' && (C.snapT += dt) >= 1 / NET.snapHz - 1e-6) { C.snapT = Math.min(C.snapT - 1 / NET.snapHz, 1 / NET.snapHz); snapshot(1 / NET.snapHz); }
+          // 打完了（结算页停了几秒，别人的撤离过场也放完了）：告诉服务器这一局结束——之后进来的人在大厅里等下一局，不会被拉进一局已经打完的
+          if (C.started && G.game?.state === 'complete') { if ((C.endT = (C.endT || 0) + dt) > COOP.endAfter) { C.endT = 0; C.started = false; C.room.send({ t: 'end' }); lobby?.render(); } } else C.endT = 0;
+        }
         else if (G.game?.state === 'playing' || G.game?.state === 'paused') { if (C.down && G.player && !director?.riding) { G.player.pos.copy(C.downPos); G.player.vel?.set?.(0, 0, 0); } clientPost(dt); }
       } finally { const ms = performance.now() - t0 + (C.preMs || 0); C.frame.sum += ms; C.frame.n++; C.frame.worst = Math.max(C.frame.worst, ms); }
     },

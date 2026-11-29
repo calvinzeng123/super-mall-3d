@@ -118,6 +118,8 @@ export function createBarricades(G, { scene, zombies, ui = null, D = DEFENSE } =
   const geo = sandbagGeometry(), mat = new THREE.MeshStandardMaterial({ color: 0x8a7a55, roughness: 0.95, name: 'siege-sandbag' });
   const walls = [];
   let enabled = false, count = 0, want = false, tick = 0, el = null, btn = null;
+  // 联机：remote = 这台是客户端（墙听主机的、自己不推丧尸）；out = 还没报给主机的摆放请求 [[x, y, z, 朝向]]
+  const net = { remote: false, out: [] };
   if (ui && typeof document !== 'undefined') { el = document.createElement('div'); el.className = 'jm-walls off'; ui.append(el); }
   const say = (t, s = 2) => G.hud?.message?.(t, s);
   function paint() {
@@ -131,16 +133,25 @@ export function createBarricades(G, { scene, zombies, ui = null, D = DEFENSE } =
     const fx = -Math.sin(p.yaw || 0), fz = -Math.cos(p.yaw || 0), x = p.pos.x + fx * W.ahead, z = p.pos.z + fz * W.ahead;
     const gy = G.physics?.groundHeight?.(x, z, p.pos.y + 1);
     if (gy !== undefined && (!(gy > -900) || Math.abs(gy - p.pos.y) > 0.6)) { say('这儿摆不下'); return null; }
-    const y = gy ?? p.pos.y;
-    if (walls.length >= W.max) fall(walls[0], true);
-    const mesh = new THREE.Mesh(geo, mat); mesh.position.set(x, y, z); mesh.rotation.y = Math.atan2(fx, fz); mesh.castShadow = true; root.add(mesh);
-    // 沙袋墙的长边是模型的 x 轴：两头的世界坐标
-    const rx = Math.cos(mesh.rotation.y), rz = -Math.sin(mesh.rotation.y);
-    const w = { mesh, hp: W.hp, x, y, z, x0: x - rx * W.half, z0: z - rz * W.half, x1: x + rx * W.half, z1: z + rz * W.half, nx: fx, nz: fz, fallT: -1, rise: 0 };
-    mesh.scale.y = 0.05; walls.push(w); count--; paint(); say('路障摆好了', 1.4);
-    G.events?.emit?.('defense:place', { pos: mesh.position });
+    const y = gy ?? p.pos.y, ry = Math.atan2(fx, fz);
+    // 联机当客户端：墙由主机立（丧尸在主机上算，只在自己这边立一道，丧尸照样穿过去）——这边只记一笔请求，主机立好了随快照回来
+    if (net.remote) { net.out.push([+x.toFixed(2), +y.toFixed(2), +z.toFixed(2), +ry.toFixed(2)]); count--; paint(); say('路障摆好了', 1.4); return null; }
+    const w = build(x, y, z, ry);
+    count--; paint(); say('路障摆好了', 1.4);
+    G.events?.emit?.('defense:place', { pos: w.mesh.position });
     return w;
   }
+  /** 在 (x, y, z) 立一道（ry：朝向，长边垂直于它）。不动手里的数量 */
+  function build(x, y, z, ry) {
+    if (walls.filter((q) => q.fallT < 0).length >= W.max) fall(walls.find((q) => q.fallT < 0), true);
+    const mesh = new THREE.Mesh(geo, mat); mesh.position.set(x, y, z); mesh.rotation.y = ry; mesh.castShadow = true; root.add(mesh);
+    // 沙袋墙的长边是模型的 x 轴：两头的世界坐标
+    const rx = Math.cos(ry), rz = -Math.sin(ry);
+    const w = { mesh, hp: W.hp, x, y, z, ry, x0: x - rx * W.half, z0: z - rz * W.half, x1: x + rx * W.half, z1: z + rz * W.half, nx: Math.sin(ry), nz: Math.cos(ry), fallT: -1, rise: 0 };
+    mesh.scale.y = 0.05; walls.push(w);
+    return w;
+  }
+  const keyOf = (a) => `${(+a[0]).toFixed(1)},${(+a[1]).toFixed(1)},${(+a[2]).toFixed(1)}`;
   function fall(w, quiet = false) { if (w.fallT >= 0) return; w.fallT = 0; if (!quiet) { say('路障被冲垮了！', 1.6); G.events?.emit?.('defense:break', { pos: w.mesh.position }); } }
   function step(dt) {
     for (let i = walls.length - 1; i >= 0; i--) {
@@ -148,7 +159,7 @@ export function createBarricades(G, { scene, zombies, ui = null, D = DEFENSE } =
       if (w.fallT >= 0) { w.fallT += dt; w.mesh.scale.y = Math.max(0.02, 1 - w.fallT / 0.5); w.mesh.position.y = w.y - w.fallT * 0.4; if (w.fallT > 0.5) { w.mesh.removeFromParent(); walls.splice(i, 1); } continue; }
       if (w.rise < 1) { w.rise = Math.min(1, w.rise + dt / 0.25); w.mesh.scale.y = w.rise; }
     }
-    if ((tick -= dt) > 0) return;
+    if (net.remote || (tick -= dt) > 0) return; // 客户端：丧尸是木偶，推不动也不算磨损（主机那边算）
     tick = W.every;
     for (const w of walls) {
       if (w.fallT >= 0) continue;
@@ -168,7 +179,18 @@ export function createBarricades(G, { scene, zombies, ui = null, D = DEFENSE } =
 
   return {
     get enabled() { return enabled; }, set enabled(v) { enabled = !!v; paint(); },
-    get count() { return count; }, walls, give, place,
+    get count() { return count; }, walls, give, place, net,
+    /** 主机：别人请的一道墙（位置核对在外面做）；不动手里的数量 */
+    placeAt(x, y, z, ry) { if (!enabled || ![x, y, z, ry].every(Number.isFinite)) return null; const w = build(x, y, z, ry); G.events?.emit?.('defense:place', { pos: w.mesh.position }); return w; },
+    /** 主机：立着的墙 [[x, y, z, 朝向]]（随快照发给大家） */
+    list() { return walls.filter((w) => w.fallT < 0).map((w) => [+w.x.toFixed(2), +w.y.toFixed(2), +w.z.toFixed(2), +(w.ry ?? w.mesh.rotation.y).toFixed(2)]); },
+    /** 客户端：照主机的名单摆——名单上没有的倒掉，没立的立起来 */
+    sync(list) {
+      if (!Array.isArray(list)) return;
+      const want = new Map(list.filter((a) => Array.isArray(a) && a.length >= 4 && a.every(Number.isFinite)).slice(0, W.max).map((a) => [keyOf(a), a]));
+      for (const w of walls) { if (w.fallT >= 0) continue; const k = keyOf([w.x, w.y, w.z]); if (want.has(k)) want.delete(k); else fall(w, true); }
+      for (const a of want.values()) build(a[0], a[1], a[2], a[3]);
+    },
     update(dt) {
       if (!enabled) return;
       // 手机上的按钮：触屏层第一次碰屏幕才建，建好了再挂
@@ -179,7 +201,7 @@ export function createBarricades(G, { scene, zombies, ui = null, D = DEFENSE } =
       if (want) { want = false; if (G.game?.state === 'playing' && !G.player?.mounted) place(); }
       step(dt);
     },
-    reset() { for (const w of walls.splice(0)) w.mesh.removeFromParent(); count = 0; want = false; tick = 0; paint(); },
+    reset() { for (const w of walls.splice(0)) w.mesh.removeFromParent(); count = 0; want = false; tick = 0; net.out.length = 0; paint(); },
     dispose() { for (const w of walls.splice(0)) w.mesh.removeFromParent(); root.removeFromParent(); geo.dispose(); mat.dispose(); el?.remove(); btn?.remove(); if (typeof window !== 'undefined') window.removeEventListener('keydown', onKey); },
   };
 }

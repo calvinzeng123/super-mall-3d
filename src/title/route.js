@@ -73,7 +73,7 @@ export function writeIntroPref(storage, v) {
  * 邀请链接里的房间码：和联机大厅的 autoJoin 一样宽（全角、小写、空格都认，只留字母数字），4–6 位才算；不对返回 null。
  * 不用 net.js 的 normCode（它按新建房间的字表去掉了 0 O 1 I，老链接里手抄的码会被拒）。
  */
-export function roomCode(s) { const c = String(s || '').normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g, ''); return /^[A-Z0-9]{4,6}$/.test(c) ? c : null; }
+export function roomCode(s) { const c = String(s || '').normalize('NFKC').replace(/[^0-9]/g, ''); return /^[0-9]{4}$/.test(c) ? c : null; } // 房间码就是 4 位数字（和大厅、服务器一致）
 
 /**
  * 深链：只有带有效房间码的邀请链接（?room=CODE）不播开场、直接进联机大厅；

@@ -153,7 +153,7 @@ export function createActions(G, { scene, nav = null, ui = null, storage = null,
   function throwNade() {
     const p = G.player, n = nades.find((q) => !q.live);
     const k = pickKind();
-    if (!n || countOf(k) <= 0 || throwCool > 0 || !p?.alive) return false;
+    if (!n || countOf(k) <= 0 || throwCool > 0 || !p?.alive || G.downed) return false; // 联机倒在地上等人扶的时候扔不了
     if (k === 'frag') stock--; else extra[k]--;
     throwCool = GRENADE.cooldown; arm(n, k, { visual: visualOnly });
     const cy = Math.cos(p.pitch), dir = v1.set(-Math.sin(p.yaw) * cy, Math.sin(p.pitch), -Math.cos(p.yaw) * cy);

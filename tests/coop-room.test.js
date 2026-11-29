@@ -173,3 +173,39 @@ test('猜房间码：同一个 IP 一分钟里加入不存在的房间（或建�
   for (const bad of ['K7QX2M', 'ABCD', '482', '48210']) { const r = await worker.fetch(req(bad), env, null, L5); assert.equal(r.status, 400, `${bad} 不认`); }
   assert.equal(hits, before);
 });
+
+// ---------------------------------------------------------------- 第九轮（复检）补的
+test('同一台机器重连：老连接请走（4002），不多占一个座位；名单里不带本机 id', () => {
+  const room = createRoomCore({ code: '1234' }), a = fake('a'), b = fake('b'), b2 = fake('b2');
+  room.join(a, { name: '房主', id: 'aaa111', want: 'create' }); room.join(b, { name: '乙', id: 'bbb222', want: 'join' });
+  assert.equal(room.join(b2, { name: '乙', id: 'bbb222', want: 'join' }), 1, '还坐原来的 1 号');
+  assert.deepEqual(b.closed, { code: 4002, why: 'replaced' }); assert.equal(room.count, 2);
+  assert.ok(b2.last('welcome').players.every((p) => !('id' in p)), '本机 id 不往外发');
+  // 没带 id 的（旧客户端）不受影响：照常各占一个座位
+  const c = fake('c'), d = fake('d'); assert.equal(room.join(c, { want: 'join' }), 2); assert.equal(room.join(d, { want: 'join' }), -1);
+});
+
+test('开打以后房主没动静（切到后台被冻住）：还在发操作的人接过房主；心跳不算动静；没开打不换', () => {
+  const now = clock(), room = createRoomCore({ code: '1234', now }), a = fake('a'), b = fake('b'), c = fake('c');
+  room.join(a); room.join(b); room.join(c);
+  now.add(20000); room.message(b, JSON.stringify({ t: 'i', p: [1] })); assert.equal(room.state.host, 0, '还没开打：不换');
+  room.message(a, JSON.stringify({ t: 'start', seed: 7 })); room.message(a, JSON.stringify({ t: 's', k: 1, z: [] }));
+  now.add(ROOM.hostStall - 500); room.message(b, JSON.stringify({ t: 'i', p: [1] })); assert.equal(room.state.host, 0, '还没到时间'); assert.ok(a.last('i'));
+  now.add(400); room.message(a, JSON.stringify({ t: 'ping', c: 1 })); room.message(a, JSON.stringify({ t: 'meta', ping: 30 })); // 心跳、延迟：不算
+  now.add(400); room.message(c, JSON.stringify({ t: 'i', p: [2] }));
+  assert.equal(room.state.host, 2, '发操作的那个人接手');
+  for (const x of [a, b, c]) { const h = x.last('host'); assert.equal(h.seat, 2); assert.equal(h.reason, 'stall'); }
+  assert.equal(c.saved.host, true); assert.equal(a.saved.host, false);
+  // 新房主的快照照常转；老房主回来发的快照不算数了
+  room.message(c, JSON.stringify({ t: 's', k: 1, z: [[5]] })); assert.deepEqual(a.last('s').z, [[5]]);
+  const n = b.out.length; room.message(a, JSON.stringify({ t: 's', z: [[6]] })); assert.equal(b.out.length, n);
+});
+
+test('「准备」存在连接上：休眠醒来名单上还是准备好的', () => {
+  const room = createRoomCore({ code: '1234' }), a = fake('a'), b = fake('b');
+  room.join(a); room.join(b); room.message(b, JSON.stringify({ t: 'meta', ready: true }));
+  assert.equal(b.saved.ready, true);
+  const woke = createRoomCore({ code: '1234' }), a2 = fake('a2'), b2 = fake('b2');
+  woke.restore(a2, a.saved); woke.restore(b2, b.saved); woke.settle();
+  assert.equal(woke.players().find((p) => p.seat === 1).ready, true);
+});

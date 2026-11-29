@@ -108,12 +108,12 @@ test('开场播放中按任意键：立即停在 Logo + 菜单（不黑屏、不
   assert.equal(s.log.filter((x) => x.startsWith('play')).length, n);
 });
 
-test('邀请链接 ?room=AB12CD：不建开场场景，直接进联机', async () => {
-  const s = setup({ search: '?room=ab12cd' });
+test('邀请链接 ?room=1234：不建开场场景，直接进联机', async () => {
+  const s = setup({ search: '?room=1234' });
   await s.done;
   assert.ok(!s.log.includes('create'), '不建场景');
   assert.deepEqual(s.picks.map((p) => p.mode), ['jimao']);
-  assert.match(s.picks[0].search, /room=AB12CD/); assert.match(s.picks[0].search, /mp=1/); assert.match(s.picks[0].search, /autostart=1/);
+  assert.match(s.picks[0].search, /room=1234/); assert.match(s.picks[0].search, /mp=1/); assert.match(s.picks[0].search, /autostart=1/);
 });
 
 test('毛笔 Logo 画不出来：换成静态 Logo 图，照常开播、出菜单', async () => {
