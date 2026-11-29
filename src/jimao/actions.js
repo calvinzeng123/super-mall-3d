@@ -410,6 +410,8 @@ export function createActions(G, { scene, nav = null, ui = null, storage = null,
   return {
     get slide() { return slide.t >= 0; }, get vaulting() { return vault.t >= 0; }, tryVault, get grenades() { return stock; }, get target() { return target; }, get prefs() { return { ...prefs }; },
     assistOn, autoFireOn, throwNade, startSlide,
+    /** 辅助瞄准、自动开火回到默认（跟着设备走）；设置页的「恢复默认」用 */
+    resetControls() { prefs = normalizeControls(null); save(); paintRows(); },
     /** 玩家更新之前调（输入已经读完）：滑铲、蹲键、辅助瞄准、自动开火、扔手雷 */
     pre(dt) {
       const p = G.player, inp = G.input;

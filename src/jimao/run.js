@@ -9,7 +9,8 @@ import { UI_CSS } from './vendor/ui-css.js';
 import { createMapPhysics } from './physics.js';
 import { createGrade } from './grade.js';
 import { createTouchStick, inStickZone, stickOrigin, TOUCH_STICK_CSS } from './touch-stick.js';
-import { createKeybinds, KEYS_CSS } from './keybinds.js';
+import { createKeybinds, KEYS_CSS, KEY_ACTIONS, keysFor, keyLabel } from './keybinds.js';
+import { createSettingsPage, SETTINGS_CSS } from './settings-page.js';
 import { createDiag, DIAG_CSS } from './diag.js';
 import { createLiftControl, LIFT_CSS } from './lift.js';
 import { applyCover, locCard, COVER_CSS } from './cover.js';
@@ -52,7 +53,9 @@ import { DOOR_GUN_CSS } from './door-gun.js';
 import { createRoofGun, ROOF_GUN_CSS } from './roof-gun.js';
 import { VEHICLE_HP_CSS } from './vehicle-damage.js';
 import { MOBILE, MEM } from '../render/device.js';
-import { createCoop, LOBBY_CSS } from './coop/coop.js';
+import { createCoop, holdsForLobby, LOBBY_CSS } from './coop/coop.js';
+import { returnToTitle } from '../title/route.js';
+import { createHome, HOME_CSS } from './home.js';
 import { createCoopRules, RULES_CSS } from './coop/rules.js';
 
 /** 标题是四个字（原游戏是两个字）：字号收小、不换行，手机横屏按高度算 */
@@ -110,7 +113,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   const mallChildren = new Set(scene.children);
 
   // ---- 界面层 ----
-  const style = document.createElement('style'); style.textContent = UI_CSS + LAYOUT_CSS + TITLE_CSS + DOOR_GUN_CSS + SUPPLY_CSS + MEDIC_CSS + SQUAD_CSS + BARS_CSS + VEHICLE_HP_CSS + TOUCH_STICK_CSS + DIAG_CSS + KEYS_CSS + LIFT_CSS + COVER_CSS + TUNING_CSS + ACTIONS_CSS + MINIMAP_CSS + SCORE_CSS + ARSENAL_CSS + CUTSCENE_CSS + STAIRS_CSS + SIEGE_CSS + ROOF_GUN_CSS + PICKUP_CSS + LOBBY_CSS + RULES_CSS + HUD_LAYOUT_CSS; document.head.append(style);
+  const style = document.createElement('style'); style.textContent = UI_CSS + LAYOUT_CSS + TITLE_CSS + DOOR_GUN_CSS + SUPPLY_CSS + MEDIC_CSS + SQUAD_CSS + BARS_CSS + VEHICLE_HP_CSS + TOUCH_STICK_CSS + DIAG_CSS + KEYS_CSS + LIFT_CSS + COVER_CSS + TUNING_CSS + ACTIONS_CSS + MINIMAP_CSS + SCORE_CSS + ARSENAL_CSS + CUTSCENE_CSS + STAIRS_CSS + SIEGE_CSS + ROOF_GUN_CSS + PICKUP_CSS + LOBBY_CSS + RULES_CSS + HUD_LAYOUT_CSS + HOME_CSS + SETTINGS_CSS; document.head.append(style);
   const ui = document.createElement('div'); ui.id = 'ui'; document.body.append(ui);
 
   // ---- 共享上下文 ----
@@ -320,7 +323,9 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   { const reset0 = G.level.onReset; G.level.onReset = () => { reset0(); score.reset(); }; }
   locCard(document, director.state.mission);
   // 三人联机（coop/）：只在丧尸围城里。不进房间时什么都不变；进了房间，主机照常跑整局、发快照，客户端的丧尸和队友当木偶（见 coop/coop.js）
-  const coop = siege ? createCoop(G, { squad, zombies, siege, director, ui, params, storage: safeStorage(), scene }) : null;
+  // 首页「联机 · 三人」入口 / 邀请链接（lobbyHold）：不自动开局，停在标题那一步、大厅盖在上面；没进房间就关大厅 → 回首页主菜单
+  const lobbyHold = !!siege && holdsForLobby(params);
+  const coop = siege ? createCoop(G, { squad, zombies, siege, director, ui, params, storage: safeStorage(), scene, lobbyHold, onExit: () => returnToTitle(window) }) : null;
   G.coop = coop;
   // 联机的玩法规则（coop/rules.js）：倒地互扶、三人全倒结束、资源翻倍、守屋顶加量、直升机两挺机枪 + 机舱里的第三个人。只在房间里有两个以上真人时生效
   const coopRules = coop ? createCoopRules(G, { coop, squad, siege, director, ui }) : null;
@@ -336,6 +341,9 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
     // 暂停菜单里也放一个（开打以后再把房间码发给朋友、离开房间）
     { const r = document.querySelector('[data-s="paused"] [data-act="restart"]'); if (r) coop?.entry(r); }
   }
+  // 「返回主菜单」（home.js）：暂停、阵亡、结算页和游戏自己的封面上各一个；联机房间里先确认、退出房间，打到一半先确认进度不存
+  const home = createHome(G, { coop, siege, director, exit: () => returnToTitle(window) });
+  G.home = home;
   // 备用摇杆（touch-stick.js）：Pointer Events 再跟一遍左半边的拇指，原游戏的摇杆这一帧没给出移动时顶上；没按时左下角显示摇杆的位置
   const stick = createTouchStick({ canvas: renderer.domElement, input: G.input, active: () => G.game?.state === 'playing' && !director.riding, root: ui, geometry: () => G.stickGeo?.() });
   async function guarded(name, make) {
@@ -498,7 +506,8 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   G.stickAnchor = (x, y) => stickOrigin(layoutEditor.stick(), x, y);
   Object.defineProperty(G, 'stickScale', { configurable: true, get: () => layoutEditor.stickScale() });
   // 键盘按键可改（keybinds.js）：设置面板里「键盘按键 · 修改」，手机上不显示
-  const keybinds = createKeybinds(G);
+  let settingsPage = null;
+  const keybinds = createKeybinds(G, { onClose: () => settingsPage?.refresh() });
   const fsRow = ui.querySelector('[data-row="fs"]');
   if (fsRow) {
     const row = document.createElement('div'); row.className = 'row';
@@ -526,6 +535,14 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
     }
   }
 
+  // 设置页重排成整页（settings-page.js）：上面这些行（原游戏的、性能微调、辅助瞄准、键位布局、改键、诊断、队友）都建好以后再搬，存的键、监听都不变
+  settingsPage = createSettingsPage(ui.querySelector('.menu') || ui, {
+    menus: G.game.menus, tuning, actions, keybinds, layoutEditor, squad, diag, touch: MOBILE || !!G.input?.touch,
+    keyActions: keybinds.available && !MOBILE ? KEY_ACTIONS : null, keyText: (a) => keysFor(G.input.keyMap, a).map(keyLabel).join(' / '),
+    defaults: { quality: MOBILE ? 'low' : 'medium', fov: 74, sens: 1, volume: 0.8 },
+  });
+  G.settingsPage = settingsPage;
+
   // 预热：敌人、特效、任务物件、载具开局时都藏着，第一次出现才编译着色器、上传贴图——每种材质卡一下（第一个敌人露头、第一次开枪时最明显）。
   // 这里趁加载画面把后来加进场景的东西（mallChildren 之外的）临时显示出来编译一遍，再藏回去。
   onProgress('正在预热着色器', 0.95);
@@ -547,7 +564,8 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
     G.warm = { objects: shown.length, textures: MEM.lite ? 0 : textures.size, skipped: MEM.lite ? textures.size : 0, programs: renderer.info.programs?.length || 0 };
   } catch (e) { console.error('[零点突围] 预热着色器出错', e); }
 
-  if (params.autostart || params.shot) G.game.start({ skipIntro: true });
+  if (lobbyHold && coop && !params.shot) { /* 联机入口：等大厅里开打（主机「开始游戏」/ 客户端收到开局）；标题那一步什么都不跑 */ }
+  else if (params.autostart || params.shot) G.game.start({ skipIntro: true });
   // 入场动画：盖在标题菜单上面放一次（自动开局、截图时不放）
   else if (!params.nointro) playIntro({ volume: 0.5 });
   onProgress('准备就绪', 1);
@@ -557,7 +575,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       ctx.dynamic.splice(ctx.dynamic.indexOf(dynamic), 1);
       for (const f of [drawView, finish]) ctx.afterRender.splice(ctx.afterRender.indexOf(f), 1);
       env.render = baseRender; grade.dispose(); tuning.dispose(); layoutEditor.dispose(); hudLayout.dispose(); keybinds.dispose(); diag.dispose(); stick.dispose();
-      if (gunTimer) clearInterval(gunTimer); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); coop?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();
+      if (gunTimer) clearInterval(gunTimer); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); home.dispose(); settingsPage?.dispose(); coop?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();
     },
   };
 }

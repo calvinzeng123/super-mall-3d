@@ -51,9 +51,9 @@ export function applyKeys(base, keys) {
 /** 某个动作现在用的键（列表） */
 export const keysFor = (map, action) => Object.keys(map).filter((c) => map[c] === action);
 
-export function createKeybinds(G, { storage = globalThis.localStorage } = {}) {
+export function createKeybinds(G, { storage = globalThis.localStorage, onClose = null } = {}) {
   const live = G.input?.keyMap;
-  if (!live) return { open() {}, dispose() {}, available: false };
+  if (!live) return { open() {}, reset() {}, dispose() {}, available: false };
   const base = { ...live };
   let keys;
   try { keys = normalizeKeys(JSON.parse(storage?.getItem(KEYS_KEY) || 'null')); } catch { keys = {}; }
@@ -99,8 +99,11 @@ export function createKeybinds(G, { storage = globalThis.localStorage } = {}) {
   function close() {
     if (!root) return;
     removeEventListener('keydown', onKey, true); root.remove(); root = null; waiting = null;
+    onClose?.();
   }
-  return { open, close, available: true, get keys() { return keys; }, dispose() { close(); } };
+  /** 全部恢复默认（和编辑框里那个按钮一样；设置页的「恢复默认」用） */
+  function reset() { keys = {}; waiting = null; commit(); render(); }
+  return { open, close, reset, available: true, get keys() { return keys; }, get map() { return live; }, get isOpen() { return !!root; }, dispose() { close(); } };
 }
 
 export const KEYS_CSS = `

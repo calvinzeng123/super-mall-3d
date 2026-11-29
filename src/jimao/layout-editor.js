@@ -162,7 +162,9 @@ export function createLayoutEditor(ui, { storage = globalThis.localStorage } = {
     if (!root) return;
     removeEventListener('resize', root._resize); root.remove(); root = null; ui.classList.remove('jm-editing');
   }
-  return { open, close, apply, stick, stickScale: () => entry('stick').s, get layout() { return layout; }, dispose() { close(); watcher.disconnect(); removeEventListener('resize', apply); } };
+  /** 横竖屏的布局、透明度、摇杆模式全部恢复默认（设置页的「恢复默认」用；编辑框开着时不动它） */
+  function reset() { if (root) return; layout = normalizeLayout(null); save(); apply(); }
+  return { open, close, apply, reset, stick, stickScale: () => entry('stick').s, get layout() { return layout; }, dispose() { close(); watcher.disconnect(); removeEventListener('resize', apply); } };
 }
 
 /** 编辑界面的样式（跟原游戏的暗色界面一致）。 */

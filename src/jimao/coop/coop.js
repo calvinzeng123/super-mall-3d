@@ -38,6 +38,10 @@ export const COOP = Object.freeze({
 });
 const ROLE_NAME = Object.freeze({ lead: '主角', zhe: '阿哲', lin: '林医生', xu: '小许' });
 const RELAY_GUARD = Symbol('coop-relay');
+/** 地址栏的 mp 是「打开大厅」（mp=1 或别的不是服务器地址的值）；?mp=ws(s)://… 只是指定连哪台服务器 */
+export const opensLobby = (params = {}) => !!params.mp && !/^(wss?|https?):\/\//i.test(String(params.mp).trim());
+/** 首页入口进联机（打开大厅的 mp / 邀请链接 room）：先不开局，等大厅里开打（或者回首页） */
+export const holdsForLobby = (params = {}) => !!params.room || opensLobby(params);
 const wrapA = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 
 /**
@@ -45,7 +49,7 @@ const wrapA = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI
  *   mode：'off'（单人，和以前一模一样）/ 'host' / 'client'；pre(dt)（每帧在敌人、队友更新之前）、post(dt)（每帧最后）；
  *   open()（打开大厅）、players()、rewardMul、stats()、on / send / extend、dispose()
  */
-export function createCoop(G, { squad, zombies, siege, director, ui = null, params = {}, storage = null, WS = globalThis.WebSocket, scene = null } = {}) {
+export function createCoop(G, { squad, zombies, siege, director, ui = null, params = {}, storage = null, WS = globalThis.WebSocket, scene = null, lobbyHold = false, onExit = null } = {}) {
   const handlers = {}, extensions = new Map();
   const C = {
     mode: 'off', room: null, seat: -1, host: -1, players: [], started: false, round: 0, seed: 0, code: '', name: '',
@@ -599,8 +603,11 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
   };
 
   // ---- 大厅 ----
-  lobby = ui ? createLobby({ ui, storage, params,
-    state: () => ({ mode: C.mode, seat: C.seat, host: C.host, players: C.players, code: C.code, started: C.started || G.game?.state === 'playing', name: C.name, connected: !!C.room?.ready, roles: ROLES.map((r) => ROLE_NAME[r]), rtt: C.room?.stats?.rtt ?? null }),
+  // 从首页「联机 · 三人」入口 / 邀请链接进来（lobbyHold）：游戏停在标题那一步（run.js 不自动开局），大厅盖在上面；
+  // 没进房间就关掉大厅 = 不想联机了，回首页主菜单（exit）。开打以后（不在标题那一步了）关大厅照旧只是收起来
+  lobby = ui ? createLobby({ ui, storage, params, exit: onExit,
+    state: () => ({ mode: C.mode, seat: C.seat, host: C.host, players: C.players, code: C.code, started: C.started || G.game?.state === 'playing', name: C.name, connected: !!C.room?.ready, roles: ROLES.map((r) => ROLE_NAME[r]), rtt: C.room?.stats?.rtt ?? null,
+      inRoom: !!C.room, exitOnClose: !!lobbyHold && !C.started && (G.game?.state ?? 'title') === 'title' }),
     create: (name) => { const code = randomCode(Math.random, C.taken); connect('create', code, name); },
     join: (code, name) => { const c = normCode(code); if (c) connect('join', c, name); },
     ready: (on) => { C.room?.send({ t: 'meta', ready: !!on }); },
@@ -673,9 +680,11 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
     dispose() { leave(true); restoreExtract(); lobby?.dispose(); if (G.enemies && baseSpawn) G.enemies.spawn = baseSpawn; if (G.level && baseReset) G.level.onReset = baseReset; if (G.hud && origRadio) G.hud.radio = origRadio; G.zombieTarget = null; },
   };
   // 网址带 ?room=1234：打开大厅、直接加入
+  // lobbyHold（首页入口进来、游戏停在标题那一步）：大厅马上盖上去，免得先露出游戏自己的封面
+  if (lobbyHold && lobby && (params.room || opensLobby(params))) lobby.open();
   if (params.room && lobby) setTimeout(() => lobby.autoJoin(params.room), 1500); // 等加载画面后面那几帧（预热着色器、传贴图）过去再连
   // 首页主菜单「联机 · 三人」入口带 ?mp=1（见 src/title/route.js 的 ENTRIES）：没带房间码时进来就把大厅打开
   // mp=1 或者别的不是地址的值都算「打开大厅」；?mp=ws(s)://… 只是指定连哪台服务器，不自动打开
-  else if (params.mp && !/^(wss?|https?):\/\//i.test(String(params.mp).trim()) && lobby) setTimeout(() => lobby.open(), 1500);
+  else if (opensLobby(params) && lobby && !lobby.isOpen) setTimeout(() => lobby.open(), 1500);
   return api;
 }

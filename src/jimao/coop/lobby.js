@@ -115,7 +115,7 @@ export const LOBBY_CSS = `
 .jm-lobby .btn:disabled { opacity: .45; cursor: default; pointer-events: none; }
 .jm-lobby .btn.wide { width: 100%; }
 .jm-lobby .btn kbd { font: 10px/1 var(--lb-mono); color: inherit; opacity: .6; letter-spacing: 0; }
-.jm-lobby .row { display: flex; gap: 8px; margin-top: 8px; }
+.jm-lobby .row { display: flex; gap: 8px; margin-top: 8px; padding: 0; border: 0; } /* 游戏界面的 .row（设置行：上下留白、底边线）别漏进来 */
 .jm-lobby .row > .btn { flex: 1; }
 .jm-lobby .or { display: flex; align-items: center; gap: 8px; margin: 2px 0; font-size: 11px; letter-spacing: .3em; color: var(--lb-faint); }
 .jm-lobby .or::before, .jm-lobby .or::after { content: ''; flex: 1; height: 0; border-top: 1px solid #2c3326; border-bottom: 1px solid #5b6650; }
@@ -126,7 +126,7 @@ export const LOBBY_CSS = `
 .jm-lobby .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 10px 0 0; font-size: 12px; }
 .jm-lobby .facts dt { color: var(--lb-dim); }
 .jm-lobby .facts dd { margin: 0; text-align: right; font-family: var(--lb-mono); }
-.jm-lobby .hint { margin: 8px 0 0; font-size: 12px; color: var(--lb-dim); line-height: 1.5; }
+.jm-lobby .hint { position: static; transform: none; padding: 0; white-space: normal; margin: 8px 0 0; font-size: 12px; color: var(--lb-dim); line-height: 1.5; } /* 页面上全局的 .hint 是贴底居中的提示条 */
 /* 状态栏 */
 .jm-lobby .foot { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 6px 10px 8px; flex: none; }
 .jm-lobby .foot .msg { flex: 1; min-width: 0; padding: 5px 8px; font-size: 12px; color: var(--lb-text); background: #363e30; box-shadow: inset 1px 1px 0 var(--lb-lo), inset -1px -1px 0 #5b6650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -197,10 +197,16 @@ const EMBLEM = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" wi
 const RECENT_KEY = 'jimao-mp-recent', RECENT_MAX = 8;
 
 /**
+ * 关大厅（✕ / Esc）时怎么办：exitOnClose（coop.js 给：从首页「联机 · 三人」入口或邀请链接进来、这一局还没开打）且不在房间里（inRoom：连着或正在连）
+ * → 'exit'（回首页主菜单）；别的情况 → 'hide'（只收起大厅，和以前一样）。纯函数，s 就是大厅的 state()。
+ */
+export function lobbyDismiss(s = {}) { return s.exitOnClose && !s.inRoom ? 'exit' : 'hide'; }
+
+/**
  * ui：游戏界面根；state()：现在的房间状态（coop.js 给）；create(name) / join(code, name) / start() / leave() / rename(name) / ready(on)：回调。
  * 返回 { open(), close(), status(key), render(), log(text, hi), autoJoin(code), entry(box)（在标题菜单上放按钮）, dispose() }
  */
-export function createLobby({ ui, storage = null, params = {}, state, create, join, start, leave, rename, ready = () => {}, doc = globalThis.document } = {}) {
+export function createLobby({ ui, storage = null, params = {}, state, create, join, start, leave, rename, ready = () => {}, exit = null, doc = globalThis.document, win = globalThis.window } = {}) {
   if (!doc) return null;
   const el = doc.createElement('div'); el.className = 'jm-lobby'; el.hidden = true;
   el.innerHTML = `<div class="win" role="dialog" aria-label="《围城》联机大厅">
@@ -286,7 +292,8 @@ export function createLobby({ ui, storage = null, params = {}, state, create, jo
     const row = e.target.closest('tr[data-code]');
     if (row) { const c = row.dataset.code; if (e.target.closest('[data-a="rjoin"]')) { setCode(c); doJoin(c); return; } setCode(c); pick = +row.dataset.i; paintRows(); return; }
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
-    if (a === 'close' || a === 'hide') api.close();
+    if (a === 'close') api.dismiss();
+    if (a === 'hide') api.close();
     if (a === 'create') { retried = 0; create(name()); }
     if (a === 'join') doJoin();
     if (a === 'start') { start(); api.close(); }
@@ -326,9 +333,18 @@ export function createLobby({ ui, storage = null, params = {}, state, create, jo
   }
   function paintLog() { logEl.innerHTML = lines.map((l) => `<p class="${l.hi ? 'hi' : ''}"><em>${l.at}</em>${escape(l.text)}</p>`).join(''); logEl.scrollTop = logEl.scrollHeight; }
 
+  // 大厅开着时：Esc 关大厅（见 dismiss）；焦点不在大厅里的按键不让游戏收到（标题那一步按 Enter 会直接开一局单人）
+  const onKey = (e) => {
+    if (el.hidden) return;
+    if (e.key === 'Escape' || e.code === 'Escape') { e.stopPropagation(); e.preventDefault?.(); api.dismiss(); return; }
+    if (!el.contains(e.target)) e.stopPropagation();
+  };
+  win?.addEventListener?.('keydown', onKey, true);
   const api = {
     open() { el.hidden = false; api.render(); if (globalThis.document?.pointerLockElement) globalThis.document.exitPointerLock?.(); },
     close() { el.hidden = true; },
+    /** ✕ / Esc：没进房间、还没开打时回首页主菜单（exit 回调），否则只收起大厅。返回 'exit' / 'hide' */
+    dismiss() { const how = exit ? lobbyDismiss(state()) : 'hide'; if (how === 'exit') exit(); else api.close(); return how; },
     get isOpen() { return !el.hidden; },
     get el() { return el; },
     status(key) {
@@ -371,7 +387,7 @@ export function createLobby({ ui, storage = null, params = {}, state, create, jo
       b.addEventListener('click', (e) => { e.stopPropagation(); api.open(); });
       box.parentElement.insertBefore(b, box); return b;
     },
-    dispose() { el.remove(); },
+    dispose() { win?.removeEventListener?.('keydown', onKey, true); el.remove(); },
   };
   return api;
 }
