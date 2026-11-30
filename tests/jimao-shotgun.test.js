@@ -253,7 +253,9 @@ test('模型：枪口在最前面、准星顶在瞄准线上、机匣顶比瞄�
   // 霰弹：6 厘米长，弹底朝后
   g.shell.hull.computeBoundingBox(); assert.ok(Math.abs(g.shell.hull.boundingBox.min.z + S12.shell.len) < 1e-3);
   // 摆位
-  assert.ok(SHOTGUN_VIEW.hip[0] > 0.08 && SHOTGUN_VIEW.hip[1] < -0.08, '腰射在右下'); assert.equal(SHOTGUN_VIEW.ads[0], 0); assert.ok(Math.abs(SHOTGUN_VIEW.ads[1] + S12.sightY) < 1e-9, '开镜：瞄准线对到屏幕正中');
+  assert.ok(SHOTGUN_VIEW.hip[0] > 0.08 && SHOTGUN_VIEW.hip[1] < -0.08, '腰射在右下'); assert.equal(SHOTGUN_VIEW.ads[0], 0); { const eye = -SHOTGUN_VIEW.ads[1], dz = -SHOTGUN_VIEW.ads[2]; // 开镜：眼睛在机匣顶上面一点，顺着机匣顶看得见准星，准星离屏幕正中不到 1 度
+    assert.ok(eye > S12.recvTop, '眼睛高过机匣顶'); assert.ok((eye - S12.beadY) / (dz - S12.beadZ) < (eye - S12.recvTop) / (dz - S12.recvZ[1]), '准星露在机匣顶上面');
+    assert.ok(Math.atan((eye - S12.beadY) / (dz - S12.beadZ)) < Math.PI / 180, '准星差不多在正中'); assert.ok(dz < 0.305, '托底在眼睛后面'); }
   // 不带手也能建、能更新、能释放
   const camera = new THREE.PerspectiveCamera(), sg = createShotgun({}, { camera, layer: 3 });
   sg.update(1 / 60, true, false); sg.update(1 / 60, false, false); assert.equal(sg.root.parent, camera); sg.root.traverse((o) => { if (o.isMesh) assert.ok(o.layers.test(Object.assign(new THREE.Layers(), { mask: 1 << 3 })), o.name); });
