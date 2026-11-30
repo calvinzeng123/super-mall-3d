@@ -131,8 +131,9 @@ export const TOWERS = Object.freeze({
     sweepMall: Object.freeze({ x: -99, z: -180, R: 28, spread: 17 }) }),
   T1: Object.freeze({ id: 'T1', name: '北区 1 号楼', roof: 'T1-RF', roofName: '北区 1 号楼楼顶', power: 'P1-B1', powerName: '北区 1 号楼地下一层电梯厅', lift: 'T1-ST-A', stair: 'T1-ST', mall: true,
     pad: Object.freeze({ kind: 'helicopter', x: -249.2, z: -232, yaw: Math.PI / 2 }), gates: Object.freeze([[9, 11], [14, 17], [20, 23]]), around: 'T2', weight: 0.35, parapet: 1.25,
-    // 商场屋面那一段：方庭玻璃天幕南边那一整条屋面（x −278…−190、z −182…−162），飞机从它南边的街上方绕过去
-    sweepMall: Object.freeze({ x: -235, z: -170, R: 30, spread: 24 }),
+    // 没有单独的商场屋面那一段：北区 1 号楼就压在商场上，它的「楼下」本来就是商场屋面（deck），降下来以后绕楼那几圈就是贴着商场屋面飞、扫屋面上的。
+    // 试过再加一段绕到方庭天幕南边（x −235、z −170、半径 30）：屋面上那一群大半被天幕挡着打不着，整段拖长三十来秒，屋顶那一拨也追不上飞机——去掉了
+    sweepMall: null,
     // 屋顶只有 36 × 16 米、唯一的出口离信号弹 11 米：门口正对着人，一只只出来就在门口被点名打掉（以前站桩打一整场不掉血）。所以楼梯口出来得密
     // （隔 pour 秒一只、每波 26–30 只（第五轮：用户要更多，楼顶有了机枪阵地和铁丝网），门洞里 lanes 条道并排挤出来）；只有这一个口子，一个口子能排 queue 只（公寓两个口子各 16 只，北区以前一波排不下、多的扔掉了）；
     // 最后那阵每 1.4 秒 surgeEach 只。女儿墙那边离人 10 米外、视野外的地方几乎没有（东半边就 14 × 16 米），翻墙上来的很少，压力全在门口。
