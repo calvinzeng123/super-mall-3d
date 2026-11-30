@@ -40,9 +40,9 @@ export const GRADE_PRESETS = fz({
     lift: v3(0.008, 0.013, 0.026), gamma: v3(1, 1, 1.02), gain: v3(1, 1, 0.98), shadowTint: v3(-0.015, 0, 0.025), highTint: v3(0.01, 0.005, -0.01),
     sat: 0.88, shadowSat: 0.7, scurve: 0.24, pivot: 0.42, vignette: 0.38, vigInner: 0.08, grain: 0.04, bloom: 0.8, threshold: 1 }),
   // 零点突围的白天：暖、灰尘感、去色的军事片。黑位抬成暖灰（空气里的尘），暗部略偏橄榄绿，高光偏暖；泛光只留给枪口和爆炸
-  zeroDay: fz({ exposure: 1, contrast: 1.22, shoulder: 0.975, hdrMax: 12, midOut: 0.2,
-    lift: v3(0.03, 0.026, 0.018), gamma: v3(1, 1, 0.97), gain: v3(1.04, 1, 0.9), shadowTint: v3(-0.004, 0.006, 0.004), highTint: v3(0.022, 0.01, -0.02),
-    sat: 0.72, shadowSat: 0.8, scurve: 0.2, pivot: 0.45, vignette: 0.22, vigInner: 0.16, grain: 0.025, bloom: 0.4, threshold: 1.4 }),
+  zeroDay: fz({ exposure: 0.92, contrast: 1.35, shoulder: 0.975, hdrMax: 10, midOut: 0.18,
+    lift: v3(0.026, 0.022, 0.014), gamma: v3(1, 1, 0.97), gain: v3(1.0, 0.97, 0.86), shadowTint: v3(-0.006, 0.006, 0.006), highTint: v3(0.02, 0.01, -0.02),
+    sat: 0.66, shadowSat: 0.8, scurve: 0.28, pivot: 0.48, vignette: 0.32, vigInner: 0.1, grain: 0.025, bloom: 0.4, threshold: 1.4 }),
 });
 const KEYS = Object.keys(GRADE_PRESETS.siegeIn);
 
