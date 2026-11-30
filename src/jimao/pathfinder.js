@@ -7,7 +7,7 @@
 // 只是：① 写成生成器，随时能停；② 格子缓存用整数键（原来是字符串键）；③ 拉直路线时少试几次；
 // ④ 可选把电梯也当成连接（lifts: true，给玩家的路线指引用——敌人不会坐电梯）。
 import { clear } from '../layout/nav.js';
-import { traceMotion, connectorsFor } from '../fps/pathfinding.js';
+import { traceMotion, connectorsFor, connectorOpen } from '../fps/pathfinding.js';
 
 export const PATH = Object.freeze({ cell: 0.8, maxNodes: 12000, budget: 3, direct: 25, liftFixed: 6, liftPerFloor: 2.2 });
 
@@ -159,6 +159,7 @@ export function createPathfinder(nav, { cell = PATH.cell, maxNodes = PATH.maxNod
         const index = list[q];
         if (banned.size && banned.has(`${cur.id}>${index}`)) continue;
         if (lifts && blocked && blocked(all[index])) continue;
+        if (!connectorOpen(nav, all[index])) continue; // 门洞上落着卷帘 / 钉着木板（连接表按开着算的，关没关现查）
         const c = all[index], g = cur.g + dist(cur.p, c.a) + (c.cost ?? dist(c.a, c.b) + Math.abs(c.a.y - c.b.y) * 2);
         if (g >= (costs.get(index) ?? Infinity)) continue;
         costs.set(index, g); parents.set(index, cur.id);

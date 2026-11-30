@@ -332,6 +332,25 @@ export function createCoopRules(G, { coop, squad = null, siege = null, director 
     });
   }
 
+  // ---- 要轰开的门（siege-breach.js）：房主说了算。客户端自己打中的报给房主（操作字段 breach：[[id, 伤害]]），房主核对他离门不远、一笔不超上限再扣；
+  // 每道门还剩多少血随快照发给大家（快照字段 breach），客户端照着掉木板、到 0 轰开。门轰开了那一步由房主算完，步数照常跟着走 ----
+  const br = siege?.breaches;
+  if (br?.net) {
+    let bsig = '', bn = 0;
+    coop.extendInput('breach', {
+      write() { const o = br.net.out.splice(0, 4); return o.length ? o : undefined; },
+      read(seat, v) {
+        if (!host() || !Array.isArray(v)) return;
+        const m = squad?.byId(ROLES[seat]); if (!m?.pos) return;
+        for (const a of v.slice(0, 4)) if (Array.isArray(a) && typeof a[0] === 'string' && Number.isFinite(a[1])) br.hit(a[0], a[1], m.pos);
+      },
+    });
+    coop.extend('breach', {
+      write() { const l = br.state(); if (!l.length) return undefined; const now = JSON.stringify(l); if (now === bsig && ++bn % 40) return undefined; bsig = now; return l; }, // 变了就发；没变的隔一阵也发一遍（中途加入的人要）
+      read(v) { if (coop.mode === 'client') br.sync(v); },
+    });
+  }
+
   // ---- 角色的本事 ----
   function loadoutTick() {
     // 看手里有没有，不记「给过了」：读档重来、重开以后武器清了，还得再给

@@ -12,7 +12,7 @@
 // 这里的规则（抽关卡、航线、封锁判定）都是纯函数，createSiege 把它们接到游戏上。任务系统那边的接口见 missions.js（mission.extraction.flight / ride / closed）。
 import * as THREE from 'three';
 import { landAt, clear } from '../layout/nav.js';
-import { findPath, traceMotion } from '../fps/pathfinding.js';
+import { findPath, traceMotion, forgetPathfindingFloor } from '../fps/pathfinding.js';
 import { doorOutside } from './guide.js';
 import { createPacing } from './pacing.js';
 import { toW, toL } from '../layout/geom.js';
@@ -26,6 +26,9 @@ import { PATH, createPathfinder } from './pathfinder.js';
 import { DEFENSE, DEFENSE_CSS, sealSegments, buildSeals, createBarricades, segDist } from './siege-defense.js';
 import { createBarriers, mouthSegment, solidSeals, releaseBarrierWalls, slopeStop } from './siege-barriers.js';
 import { DEMOLISH, DEMOLISH_CSS, createDemolition } from './siege-demolish.js';
+import { GARAGE, garageStages, patrolCarModel, carPoly } from './siege-garage.js';
+import { BREACH, createBreaches } from './siege-breach.js';
+import { blockNav, unblockNav } from './roof-gun.js';
 import { buildMallProp, buildMallLocker } from './siege-props.js';
 import { buildHoseCabinet, HOSE_BOX, propMats, buildLocker, lockerDoors, buildSwitchCabinet, switchLever, buildTable, buildTool, buildFuseBox, fuseInserts, buildFlareKit, litFlare, buildDebris, buildFire, buildFireStatic, powderSheet, buildShutterFrame, buildShutterCurtain, buildDoorFrame, buildDoorLeaf, fireStep, SHUTTER, DOOR, FIRE, nosingY, propTop, beaconMesh, pickGlow, faceYaw, warmProps } from './siege-props.js';
 
@@ -249,8 +252,13 @@ export function siegePlan(rng, layout, nav, runs, tower = TOWERS.A) {
   for (const [dx, dz] of [[7.5, 3], [-7.5, 3], [3, 7.5], [3, -7.5], [-7.5, -3], [7.5, -3], [-3, 7.5], [-3, -7.5]]) { const st = landAt(nav, pad.x + dx, pad.z + dz, ry + 0.6); if (st && st.floor === tower.roof && clear(nav, st)) { flare = { floor: tower.roof, x: pad.x + dx, y: ry, z: pad.z + dz }; break; } }
   flare ||= { floor: tower.roof, x: pad.x, y: ry, z: pad.z + 6 };
   stages.push({ id: 'flare', kind: 'flare', floor: tower.roof, site: flare, label: `信号弹 · ${tower.roofName}`, verb: '点燃信号弹', text: `上到${tower.roofName}，点信号弹叫直升机`, noise: SIEGE.noise.flare });
+  // 地下车库（siege-garage.js）：一层守点之后、合闸之前——巡逻车里拿霰弹枪、轰开去那栋楼路上的门。
+  // 放在最后才抽（随机数接着往下取），前面商场、三道关、信号弹抽到的和以前一模一样；插进去以后三道关记的步数往后挪
+  const garage = garageStages(nav, rng, tower), after = stages.findIndex((q) => q.id === 'holdout') + 1;
+  stages.splice(after, 0, ...garage.stages);
+  for (const g of gates) g.stage += garage.stages.length;
   const at = (id) => stages.findIndex((q) => q.id === id);
-  return { tower, stages, gates, pad, flare, mall, armsStage: at('arms'), powerStage: at('power'), stageOf: at };
+  return { tower, stages, gates, pad, flare, mall, garage, breaches: [garage.breach], armsStage: at('arms'), powerStage: at('power'), stageOf: at };
 }
 
 /** 现在走到第 stage 步（已经完成了 stage 步）时，哪一道关还拦着：没有了返回 null */
@@ -890,8 +898,14 @@ export const SIEGE_CSS = DEFENSE_CSS + DEMOLISH_CSS + `
  * 榴弹枪其实在一层武器柜里就给了（finishStage），这一把是保底：没有的补上，有了的当两发榴弹）；楼顶信号弹旁边一个医疗包、一个弹匣、两发榴弹、一颗手雷（守屋顶那七十秒用得上）。
  * 消防斧不走这张表：开局店门外的消火栓箱里挂着一把（siege-mall.js 的 axe），没拿的话撬棍那一步顺手给上。
  */
+/** 车库段走的那部楼梯（一层 → 地下一层，就在保安室后面）的休息平台：守住保安室后门以后这一段放开（范围边上的卷帘不封它） */
+export const stairLanding = (f) => { const s = String(f); return s.startsWith(`${GARAGE.stair}-`) && (s.includes('-B1-B1M-') || s.includes('-B1M-1F-')); };
+/** 做完这一步就记安全点的几种（安全点那儿的补给记安全点时才摆，开局不摆） */
+const saves = (k) => k === 'switch' || k === 'gate' || k === 'patrol';
 export const LOOT = Object.freeze({
   pistol: Object.freeze(['pills']), locker: Object.freeze(['pills']), holdout: Object.freeze(['ammo', 'frag']), switch: Object.freeze(['medkit', 'smg', 'pills']), flare: Object.freeze(['medkit', 'ammo', 'shell', 'frag']),
+  // 巡逻车（安全点）：医疗包、一盒霰弹；要轰开的门跟前再放一盒霰弹（霰弹打光了也不至于卡在门口——实在没有还能拿斧子劈，慢）
+  patrol: Object.freeze(['medkit', 'buck']), breach: Object.freeze(['buck']),
   tool: Object.freeze([['fire', 'pills'], ['lure', 'ammo'], ['frag', 'pills'], ['fire', 'ammo']]),
   gate: Object.freeze([['medkit', 'ammo'], ['medkit', 'launcher', 'lure'], ['medkit', 'shell', 'fire']]),
 });
@@ -922,6 +936,9 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
   const demo = createDemolition(G, { scene, layout, ui });
   // 会开的卷帘（开局店面、救人那家、两处扶梯口的防火卷帘）：真墙、会卷上去、灯红变绿（siege-barriers.js）
   const doors = createBarriers(G, { nav, scene: root });
+  // 要轰开的障碍（车库那道门、楼里那道）：真墙，霰弹枪 / 榴弹轰开（siege-breach.js）。联机客户端打中的只报给房主
+  const breaches = createBreaches(G, { nav, scene: root, client: () => follow });
+  let carBlock = null; // 巡逻车在导航里那一块（车身挡人、挡丧尸，子弹只挡到 GARAGE.top 高）
   // 搬油桶：放在地上的那只桶（抬着的时候藏起来）；V 键 / 手机上的「放下」按钮
   const canMesh = mallModel('fuel'); canMesh.visible = false; root.add(canMesh);
   let wantDrop = false, dropBtn = null;
@@ -1214,6 +1231,12 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     if (st.kind === 'switch') return nav?.links?.find((l) => l.id === plan.tower?.lift)?.stops?.find((q) => q.floor === st.floor) || null; // 配电柜：人从这层的电梯口过来
     return plan.stages.find((q) => q !== st && q.floor === st.floor && (q.kind === 'tool' || q.kind === 'gate'))?.site || null;
   };
+  /** 巡逻车（这一步的目标本身）：车身中心照 st.mount 摆，交互点在车尾；上面一根光柱 */
+  function carObjective(st) {
+    const g = patrolCarModel(); beacon(g, 'glow', 2.2);
+    const own = g.userData.setState; g.userData.setState = (q) => { setState(g, q); own(q); };
+    return mountAt(g, st);
+  }
   /** 任务系统每局来要一次 */
   function mission(r = rng) {
     if (nextRng) { r = nextRng; nextRng = null; } // 联机：这一局按主机给的种子抽
@@ -1223,7 +1246,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     const flight = siegeFlight(pad, padY(), flightPlan(layout, T));
     const door = rideLocalToWorld(pad, 0, RIDE_SPECS.helicopter.doorOut);
     const objectives = plan.stages.map((st, i) => ({ id: st.id, label: st.label, verb: st.verb, kind: (st.obj || (st.kind === 'tool' ? 'item' : 'relay')) === 'item' ? 'item' : 'relay', site: st.site, locked: i > 0, stageKind: st.kind, tap: tapStage(st), // tap：拿东西、按开关点一下就行（pickup.js）
-      model: () => (st.kind === 'card' ? mallModel('card', st, plan) : st.mount ? mountAt(switchy(mallModel(st.kind, st, plan), st.kind), st) : ['crank', 'shutter', 'open', 'pry', 'note', 'gen', 'rescue', 'holdout', 'fuel', 'escort', 'sneak'].includes(st.kind) ? orient(switchy(mallModel(st.kind, st, plan), st.kind), st.site, cameFrom(plan, st)) : st.kind === 'crowbar' ? orient(toolModel('撬棍'), st.site, cameFrom(plan, st)) : null) || orient(st.kind === 'pistol' ? pistolModel() : st.kind === 'locker' ? lockerModel() : st.kind === 'switch' ? switchModel() : st.kind === 'tool' ? toolModel(st.tool) : st.kind === 'gate' ? gateModel(st.type) : flareModel(), st.site, cameFrom(plan, st)) }));
+      model: () => (st.kind === 'patrol' ? carObjective(st) : st.kind === 'breach' ? new THREE.Group() : st.kind === 'card' ? mallModel('card', st, plan) : st.mount ? mountAt(switchy(mallModel(st.kind, st, plan), st.kind), st) : ['crank', 'shutter', 'open', 'pry', 'note', 'gen', 'rescue', 'holdout', 'fuel', 'escort', 'sneak'].includes(st.kind) ? orient(switchy(mallModel(st.kind, st, plan), st.kind), st.site, cameFrom(plan, st)) : st.kind === 'crowbar' ? orient(toolModel('撬棍'), st.site, cameFrom(plan, st)) : null) || orient(st.kind === 'pistol' ? pistolModel() : st.kind === 'locker' ? lockerModel() : st.kind === 'switch' ? switchModel() : st.kind === 'tool' ? toolModel(st.tool) : st.kind === 'gate' ? gateModel(st.type) : flareModel(), st.site, cameFrom(plan, st)) }));
     const s0 = plan.mall.start;
     const m = { type: 'siege', title: '丧尸围城', objectives, kills: 0, plan, start: { pos: new THREE.Vector3(s0.x, s0.y, s0.z), yaw: Math.atan2(-(plan.stages[0].site.x - s0.x), -(plan.stages[0].site.z - s0.z)) }, // 开局面朝手摇柄（店里另一头）
       extraction: { id: 'heli', label: '直升机', where: T.roofName, floor: T.roof, x: +door.x.toFixed(2), z: +door.z.toFixed(2), radius: 1.7, vehicle: pad, closed: true,
@@ -1245,7 +1268,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     S.prep = null; S.prepOut = null;
     return m;
   }
-  const cutLine = (plan, i) => { const st = plan.stages[i], next = plan.stages[i + 1]; return `${({ crank: '手摇柄找到了。', shutter: '卷帘起来了——它们进来了！', crowbar: '撬棍到手。', pry: '撬开了，下二层。', note: '值班表找到了。', card: '门禁卡到手。', gen: `发电机打着了，动静不小——守住 ${MALL.gen.seconds} 秒，等它带起来！`, open: '卷帘开了。', rescue: '卷帘撬开了，里面是个店员，叫小许——他吓坏了，跟紧你。', escort: '到扶梯口了，小许安全了。', sneak: '摸过来了。', fuel: '油桶抬起来了——抬着不能开枪，按 V 放下。', holdout: `开始撬了，${SIEGE.holdout.seconds} 秒——它们从三个方向过来了！` })[st.kind] || ''}${st.kind === 'pistol' ? '手枪到手，跑得比拿刀慢一点。' : st.kind === 'locker' ? '步枪到手——柜子的警报响了，它们全过来了！守住！' : st.kind === 'switch' ? '电来了，电梯能用了——动静不小，它们过来了。' : st.kind === 'tool' ? `${st.tool}到手。` : st.kind === 'gate' ? `${GATES[st.type].name}解决了。` : ''}${next ? next.text + '。' : ''}`; };
+  const cutLine = (plan, i) => { const st = plan.stages[i], next = plan.stages[i + 1]; return `${({ crank: '手摇柄找到了。', shutter: '卷帘起来了——它们进来了！', crowbar: '撬棍到手。', pry: '撬开了，下二层。', note: '值班表找到了。', card: '门禁卡到手。', gen: `发电机打着了，动静不小——守住 ${MALL.gen.seconds} 秒，等它带起来！`, open: '卷帘开了。', rescue: '卷帘撬开了，里面是个店员，叫小许——他吓坏了，跟紧你。', escort: '到扶梯口了，小许安全了。', sneak: '摸过来了。', fuel: '油桶抬起来了——抬着不能开枪，按 V 放下。', holdout: `开始撬了，${SIEGE.holdout.seconds} 秒——它们从三个方向过来了！`, patrol: '后备箱里是一把 S12 霰弹枪，还有一盒霰弹——车的警报响了！整个车库都听见了，守住！', breach: `${BREACH.kinds[plan.breaches?.find((b) => b.id === st.breach)?.kind]?.short || '门'}轰开了！` })[st.kind] || ''}${st.kind === 'pistol' ? '手枪到手，跑得比拿刀慢一点。' : st.kind === 'locker' ? '步枪到手——柜子的警报响了，它们全过来了！守住！' : st.kind === 'switch' ? '电来了，电梯能用了——动静不小，它们过来了。' : st.kind === 'tool' ? `${st.tool}到手。` : st.kind === 'gate' ? `${GATES[st.type].name}解决了。` : ''}${next ? next.text + '。' : ''}`; };
   function textNow(c, ride) {
     if (ride?.over) return demo.chosen ? '大楼已炸毁 · 返航' : '清扫完毕 · 返航';
     if (ride && S.sweep) { const w = S.sweep; return `清扫 · 屋顶 ${w.kill.roof}/${w.total.roof} · 阳台 ${w.kill.window}/${w.total.window} · 楼下 ${w.kill.ground}/${w.total.ground}${w.total.mall ? ` · 商场楼顶 ${w.kill.mall}/${w.total.mall}` : ''}`; }
@@ -1285,13 +1308,15 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     for (const a of acids.splice(0)) a.dispose();
     for (const r of rocks.splice(0)) r.m.removeFromParent();
     if (S.flareLamp) { S.flareLamp.light.decay = 2; S.flareLamp.release(); }
+    if (S.carLamp) { S.carLamp.light.decay = 2; S.carLamp.release(); S.carLamp = null; }
     demo.reset();
     pacing.reset();
-    walls.reset(); walls.enabled = enabled; seals?.dispose(); seals = null; steps = []; doors.reset(); releaseBarrierWalls(nav); shopSeal?.dispose(); shopSeal = null; closedShops = []; hoseBox?.removeFromParent(); hoseBox = null; canMesh.visible = false; G.squad?.leave?.('xu'); G.arms?.setLowered?.(0);
+    walls.reset(); walls.enabled = enabled; seals?.dispose(); seals = null; steps = []; doors.reset(); breaches.reset(); releaseBarrierWalls(nav);
+    if (carBlock) { unblockNav(nav, carBlock); G.physics?.pathfinder?.forget?.(carBlock.floor); forgetPathfindingFloor(nav, carBlock.floor); carBlock = null; } shopSeal?.dispose(); shopSeal = null; closedShops = []; hoseBox?.removeFromParent(); hoseBox = null; canMesh.visible = false; G.squad?.leave?.('xu'); G.arms?.setLowered?.(0);
     // 血不会自己回（原游戏的缓慢回血只在零点突围里留着）；医疗包、止痛药、地上的补给只有这个模式有
     G.noRegen = enabled; G.speedMul = 1; if (!enabled) G.weapon?.lock?.([]);
     if (supplies) { supplies.enabled = enabled; supplies.reset(); }
-    Object.assign(S, { bombAt: -1, look: null, carry: false, canAt: null, dropT: 0, carryT: 0, sleepers: null, sneakSaid: false, escortT: 0, holdT: 0, holdSpawn: 0, holdDirs: null, holdK: 0, surgeT: 0, surgeSaid: false, stage: 0, noise: 0, quietT: 0, hordeCool: 6, spawnT: 2, hold: -1, waveI: 0, land: -1, landed: false, sweep: null, holdPlan: null, hasSafe: false, hasInside: false, cores: null, genT: 0, genSpawn: 0, popped: null, tellT: 0, loadout: false, pin: null, fling: null, bruteT: -1, brutes: 0, lastSpecial: '', seeded: new Map(), passTold: false, climbText: '', safeFloor: null, hasFloor: false, run: null, hereF: null, leashT: 0, safeTalk: null, recycleLog: [], bruteTry: 0, refilled: 0, recycleT: 0, wakeT: 0, dropT2: 0, pourQ: null, pourK: 0, retireT: 0, retired: 0, surgeWave: null, flareLamp: null, flareT: 0, trickleT: null });
+    Object.assign(S, { bombAt: -1, look: null, carry: false, canAt: null, dropT: 0, carryT: 0, sleepers: null, sneakSaid: false, escortT: 0, holdT: 0, holdSpawn: 0, holdDirs: null, holdK: 0, surgeT: 0, surgeSaid: false, stage: 0, noise: 0, quietT: 0, hordeCool: 6, spawnT: 2, hold: -1, waveI: 0, land: -1, landed: false, sweep: null, holdPlan: null, hasSafe: false, hasInside: false, cores: null, genT: 0, genSpawn: 0, popped: null, tellT: 0, loadout: false, pin: null, fling: null, bruteT: -1, brutes: 0, lastSpecial: '', seeded: new Map(), passTold: false, climbText: '', safeFloor: null, hasFloor: false, run: null, hereF: null, leashT: 0, safeTalk: null, recycleLog: [], bruteTry: 0, refilled: 0, recycleT: 0, wakeT: 0, dropT2: 0, pourQ: null, pourK: 0, retireT: 0, retired: 0, surgeWave: null, flareLamp: null, flareT: 0, trickleT: null, alarmT: 0, alarmSpawn: 0, sirenT: 0, barT: 0 });
     // 爬楼摆的丧尸收回去、重新记（读档以后按人站的地方重新摆，不会摆两遍）
     for (const z of zombies.pool) if (z.seed) { if (z.active) z._deactivate(); z.seed = null; }
     // 近战：新开一局只有刀（消防斧在店门外的消火栓箱里）；从存档点重来的等开打第一帧再给（只给不收，见 update 的 meleeSync）
@@ -1319,7 +1344,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     // 范围往外的门口、扶梯口全部落闸
     {
       const T = tower(), A = SIEGE.area, F = MALL.floors, M = S.plan.mall;
-      const all = (f) => A.mall.includes(f) || f === F.top || f === F.mid || f === T.power || String(f).startsWith(`${T.id}-`);
+      const all = (f) => A.mall.includes(f) || f === F.top || f === F.mid || f === T.power || String(f).startsWith(`${T.id}-`) || stairLanding(f);
       // 扶梯 / 楼梯口那几道：卷帘落在范围里那一层的楼面上、梯口外面一点（以前斜插在梯级上），碰撞也登记在那儿
       const atMouth = (q) => { if (q.kind !== 'slope') return q; const sl = nav.slopeById?.get(q.slope); return sl ? { ...mouthSegment(nav, sl, q.top), h: q.h, kind: 'slope' } : q; };
       const range = sealSegments(nav, all).map(atMouth);
@@ -1350,7 +1375,10 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
         }
       }
       segs.push(...restSegs);
-      shopSeal = buildSeals(root, segs); solidSeals(nav, segs);
+      // 车库段：一直落着卷帘的门洞（公寓：美食广场通公寓地下一层那道，不让人绕过车库）——门洞两边的楼层都登记成墙，样子只画一道
+      const gs = (S.plan.garage?.seals || []).map((q) => ({ ...q, h: DEFENSE.seal.height, kind: 'door' })), drawn = new Set();
+      segs.push(...gs.filter((q) => { const k = `${q.x0},${q.z0},${q.x1},${q.z1}`; if (drawn.has(k)) return false; drawn.add(k); return true; }));
+      shopSeal = buildSeals(root, segs); solidSeals(nav, [...segs, ...gs]);
       if (rescueSegs.length) steps.push({ until: 'rescue', bars: rescueSegs.map((q, i) => doors.add({ id: `rescue:${i}`, ...q, kind: 'shutter' })).filter(Boolean) });
       // 店门外的消火栓箱（斧子是补给那边的捡拾物，新开一局才挂进去：placeAxe）
       const AX = M.axe;
@@ -1368,6 +1396,19 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
         g.bars.push(gateBar(g, r, b, at));
       }
     }
+    // 车库：巡逻车挡在车道上（导航里一块实心，子弹只挡到车身高）；路上那道要轰开的门（siege-breach.js），轰开了这一步就算完
+    { const gar = S.plan.garage;
+      if (gar?.car) { carBlock = blockNav(nav, GARAGE.floor, carPoly(gar.car, gar.car.yaw), GARAGE.top); G.physics?.pathfinder?.forget?.(GARAGE.floor); forgetPathfindingFloor(nav, GARAGE.floor); }
+      for (const spec of S.plan.breaches || []) {
+        const b = breaches.add(spec), i = S.plan.stages.findIndex((q) => q.kind === 'breach' && q.breach === spec.id), round = S.plan;
+        if (!b) continue;
+        b.onBlast = (bb, dmg, how) => { if (S.plan !== round || follow) return; addNoise(how === 'axe' ? BREACH.axeNoise : BREACH.noise, bb.center); };
+        b.onBreak = (bb, how) => {
+          if (S.plan !== round || how === 'snap') return;
+          if (!follow) { addNoise(SIEGE.noise.pry, bb.center); for (let k = 0; k < 3; k++) { const q = hidden(12, 26); if (q) spawn(q, { kind: k ? 'walker' : 'runner', hunt: true, state: 'alert' }); } }
+          say(`${BREACH.kinds[bb.kind]?.short || '门'}轰开了！`, 2.4);
+        };
+      } }
     // 开局只有手枪和刀：步枪没子弹，拿到武器柜才有。原游戏在这之后还会把武器重置一遍（装满子弹），所以等开打的第一帧再改（loadout）
     S.loadout = !director.state.restore; S.kit = null;
     const keep = director.state.restore;
@@ -1375,15 +1416,16 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       // 从安全点重来：存档那一步之前的都算完成（不再触发当时的响动、尸潮），那之前的关卡已经清开；身上的东西等开打第一帧再还（S.kit）
       S.stage = Math.min(S.plan.stages.length, keep.stage);
       for (const g of S.plan.gates) if (g.stage < S.stage) clearGate(g, true);
+      breachSync();
       S.kit = keep.kit || null; S.rifleKeep = keep.rifle || null; S.wallsKeep = keep.walls | 0; S.hordeCool = 14; syncSeals();
-      stock(S.stage - 1); for (let i = S.stage; i < S.plan.stages.length; i++) if (S.plan.stages[i].kind !== 'switch' && S.plan.stages[i].kind !== 'gate') stock(i);
+      stock(S.stage - 1); for (let i = S.stage; i < S.plan.stages.length; i++) if (!saves(S.plan.stages[i].kind)) stock(i);
       passBelow(S.plan.stages[S.stage - 1]?.floor);
       return;
     }
-    if (!keep) { for (let i = 0; i < S.plan.stages.length; i++) if (S.plan.stages[i].kind !== 'switch' && S.plan.stages[i].kind !== 'gate') stock(i); placeAxe(); }
+    if (!keep) { for (let i = 0; i < S.plan.stages.length; i++) if (!saves(S.plan.stages[i].kind)) stock(i); placeAxe(); }
     // 从登机点重来（坐飞机时被打下来 / 阵亡）：前面的都算完成，直升机已经落好
     // 登机门要重新打开：任务系统重抽时关着的撤离点一律清掉，平时只在直升机落稳那一下（holdTick）开——这里不开就永远上不了飞机
-    if (director.state.restore) { S.stage = S.plan.stages.length; for (const g of S.plan.gates) clearGate(g, true); S.landed = true; heli.root.visible = true; passBelow(tower().roof); syncSeals(); director.openExtraction?.(); }
+    if (director.state.restore) { S.stage = S.plan.stages.length; for (const g of S.plan.gates) clearGate(g, true); breachSync(); S.landed = true; heli.root.visible = true; passBelow(tower().roof); syncSeals(); director.openExtraction?.(); }
   }
   /** 卷帘动起来；正在按住撬 / 摇的那一道跟着进度往上抬（松手往回落）；开关跟前亮一圈框（人走到 near 米以内） */
   function doorsTick(dt) {
@@ -1428,6 +1470,8 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
   /** 一道关解开：这一层被堵的每一段楼梯上的那件都动起来（snap：读档、跳步，一下子到位） */
   function clearGate(g, snap = false) { for (const q of g?.bars || []) q.block.userData.clear(snap); if (!g?.bars) g?.block?.userData.clear(snap); }
   /** 分阶段的卷帘（开局店面、救人那家、两处扶梯口）：那一步已经做完的收起来。读档直接跳到后面的步数（不走 finishStage），也得收——不然看着落着、人却走得过去 */
+  /** 读档、跳到后面：轰开那一步已经过去了的，一下子收掉 */
+  function breachSync() { for (const st of S.plan?.stages || []) if (st.kind === 'breach' && S.plan.stages.indexOf(st) < S.stage) breaches.smash(st.breach, true); }
   function syncSeals() { for (const q of steps) { const k = S.plan?.stageOf?.(q.until) ?? -1, done = k >= 0 && k < S.stage; for (const b of q.bars) b.snap(done); } }
   /** 读档：存档那层（安全点）和它下面爬楼的楼层算已经打过了（不再摆、不拦楼梯；往下走也不会冒出一层新的） */
   function passBelow(floor) {
@@ -1453,7 +1497,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
   /** 合闸、清掉一道关：这里就是安全点。记下位置和身上的东西，倒下了从这儿重来 */
   function checkpoint(i) {
     const p = G.player, st = S.plan.stages[i]; if (!p?.pos) return;
-    director.state.checkpoint = { kind: 'safe', stage: i + 1, start: { pos: p.pos.clone(), yaw: p.yaw || 0 }, label: st.kind === 'switch' ? '配电室' : `${S.plan.gates[st.gate].n}F 安全点`, kit: supplies?.snapshot?.() || null, rifle: G.rifle ? [G.rifle.ammo | 0, G.rifle.reserve | 0] : null, walls: walls.count | 0 };
+    director.state.checkpoint = { kind: 'safe', stage: i + 1, start: { pos: p.pos.clone(), yaw: p.yaw || 0 }, label: st.save || (st.kind === 'switch' ? '配电室' : `${S.plan.gates[st.gate].n}F 安全点`), kit: supplies?.snapshot?.() || null, rifle: G.rifle ? [G.rifle.ammo | 0, G.rifle.reserve | 0] : null, walls: walls.count | 0 };
     stock(i); G.squad?.rally?.();
     S.safeTalk = { t: 0, calm: 0 }; // 「这儿暂时安全」等身边没有在追人的了再说（safeTalkTick）
   }
@@ -2519,7 +2563,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       // 已经画出来的标记（指南针、场景里的）上那个字母也擦掉
       if (had && typeof document !== 'undefined') for (const b of document.querySelectorAll('.h-cm b, .h-wm b')) if (/^[A-Z0-9]$/.test(b.textContent)) b.textContent = ''; } // 原游戏给每个目标标一个字母（A / B / C 中继）；围城的目标有名字，字母是内部编号的最后一个字，没意义（「拿手摇柄 K」）
     const done = relays.filter((r) => r.cut).length;
-    S.mission.objectives.forEach((o, i) => { const k = S.plan.stages[i]?.kind; o.locked = i !== done || (S.genT > 0 && k === 'open') || (S.holdT > 0 && k === 'switch'); o.ghost = k === 'escort' || k === 'sneak' || (k === 'gen' && !!S.plan.mall.fuel && !S.carry); if (o.object) o.object.visible = i <= done || S.plan.stages[i]?.kind === 'card'; }); // 三个储物柜一直看得见（没看值班表也能去开——开错了后果自负）
+    S.mission.objectives.forEach((o, i) => { const k = S.plan.stages[i]?.kind; o.locked = i !== done || (S.genT > 0 && k === 'open') || (S.holdT > 0 && i === S.plan.stageOf('holdout') + 1); o.ghost = k === 'escort' || k === 'sneak' || k === 'breach' || (k === 'gen' && !!S.plan.mall.fuel && !S.carry); if (o.object) o.object.visible = i <= done || k === 'card' || k === 'patrol'; }); // 储物柜、巡逻车一直看得见（巡逻车挡路，看不见的车撞上去像空气墙）；要轰开的门打碎了才算（ghost） // 三个储物柜一直看得见（没看值班表也能去开——开错了后果自负）
     if (done <= S.stage) return; // 少了：还没来得及把存档点之前的目标补上（missions.js 的 restoreCheckpoint），等它
     for (let i = S.stage; i < done; i++) finishStage(i);
     S.stage = done;
@@ -2563,6 +2607,13 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     if (st.kind === 'pry' && G.squad?.guest) { G.hud?.radio?.('小许：我就躲在扶梯底下等直升机……你们小心！', 4); G.squad.leave?.('xu'); }
     if (st.kind === 'fuel') { S.carry = true; S.carryT = MALL.fuel.every; }
     if (st.kind === 'holdout') { S.holdT = SIEGE.holdout.seconds; S.holdSpawn = 1; S.holdK = 0; S.holdDirs = holdDirs(st.site); }
+    if (st.kind === 'patrol') { // 后备箱：霰弹枪换到手上，一盒霰弹；车的警报响起来，车库里的全往这边来
+      if (G.weapon?.grant?.('shotgun')) say(`拿到霰弹枪 · ${G.weapon?.shotgun?.state?.ammo ?? 6} / ${G.weapon?.shotgun?.state?.reserve ?? 18}`, 3);
+      G.hud?.radio?.(`霰弹枪贴近了打最狠，一枪能掀翻两三只；远了就是挠痒痒。${G.input?.touch ? '点换枪键切换' : '按 6 换'}，打一发要拉一下泵。`, 5);
+      if (!follow) { S.alarmT = GARAGE.alarm.seconds; S.alarmSpawn = GARAGE.alarm.every; addNoise(GARAGE.alarm.noise); horde(GARAGE.alarm.burst); S.hordeCool = SIEGE.noise.cooldown; say('警报响了——尸群！', 2.6); G.player.addShake?.(0.2); }
+      else S.alarmT = GARAGE.alarm.seconds;
+    }
+    if (st.kind === 'breach') { const b = breaches.get(st.breach); if (b && !b.broken) breaches.smash(b, true); } // 跳步、联机跟上来的：一下子到位
     { const n = DEFENSE.give[st.kind === 'gate' && st.gate === S.plan.gates.length - 1 ? 'flare' : st.kind] || 0; if (n && walls.give(n)) G.hud?.radio?.(`拿到 ${n} 个路障（${G.input?.touch ? '点「路障」键' : '按 B '}摆在面前）：丧尸冲过来会被挡一阵。`, 4); }
     if (st.kind === 'locker') {
       try { G.rifle.ammo = SIEGE.ammo.rifle; G.rifle.reserve = Math.max(SIEGE.ammo.reserve, G.rifle.reserve | 0); } catch { /* 改不了就不改 */ } // 之前捡到的步枪弹留着（以前到这儿被改回固定数，白捡了）
@@ -2577,7 +2628,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     if (st.kind === 'gate' && st.gate === S.plan.gates.length - 1) roofExits(); // 楼梯间门里头的出生点、走出门的路：后台早就分帧算好了，这里只是兜底（没算完才在这一帧算完，别压在第一波那一帧）
     if (st.kind === 'flare') { S.hold = 0; S.waveI = 0; S.holdPlan = holdSchedule(holdBoost); clearBelow(); } // 守屋顶的时间表点信号弹时定下来（中途有人进出不改）
     if (st.noise) { addNoise(st.noise); if (st.kind === 'switch') horde(7); }
-    if (st.kind === 'switch' || st.kind === 'gate') checkpoint(i);
+    if (saves(st.kind)) checkpoint(i);
   }
   /** 只能在路线上走：商场那几层和这一局的那栋楼。走出去了（上了商场二层、出了大门、进了别的楼）就退回刚才站的地方 */
   const cores = () => (S.cores ||= [...nav.links.filter((l) => String(l.id).startsWith(`${tower().id}-`)).flatMap((l) => l.stops), ...runs.filter((r) => r.id.startsWith(tower().stair)).flatMap((r) => [{ floor: r.from, x: r.a.x, z: r.a.z }, { floor: r.to, x: r.b.x, z: r.b.z }])]);
@@ -2591,6 +2642,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     if (f === F.top && inMallZone(S.plan.stages, f, st.x, st.z)) return true;
     if (f === F.mid && ph >= 2 && inMallZone(S.plan.stages, f, st.x, st.z)) return true;
     if (ph < 3) return false;
+    if (stairLanding(f)) return S.stage > S.plan.stageOf('holdout'); // 保安室后面那部楼梯：后门撬开了才能下
     if (A.mall.includes(f) || f === T.power || f.startsWith(`${T.id}-`)) return true;
     return cores().some((c) => c.floor === f && Math.hypot(c.x - st.x, c.z - st.z) < A.core);
   }
@@ -2745,6 +2797,28 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     }
     if (S.holdT <= 0) { S.holdT = 0; clockEl?.classList.add('off'); G.hud?.radio?.('卷帘撬开了！下到地下去。', 4); G.game?.refreshObjective?.(); }
   }
+  /** 车库：巡逻车的警灯一直闪（人在 bar.lamp 米内借一盏灯池里的灯，红蓝交替照着四周）；开了后备箱警报响 alarm.seconds 秒，隔几秒从看不见的地方来几只 */
+  function garageTick(dt) {
+    const P = S.plan, i = P?.stageOf?.('patrol') ?? -1; if (i < 0) return;
+    const car = S.mission?.objectives?.[i]?.object, c = P.garage.car, p = G.player.pos, alarm = S.alarmT > 0;
+    S.barT = (S.barT || 0) + dt;
+    const on = car?.userData?.flash?.(S.barT, dt, alarm);
+    const pool = G.render?.lightPool, near = !!car && Math.abs(p.y - (nav.floors.get(GARAGE.floor)?.y ?? 0)) < 3 && Math.hypot(p.x - c.x, p.z - c.z) < GARAGE.bar.lamp && !director.riding;
+    if (near && pool) {
+      S.carLamp ||= pool.acquire?.() || null;
+      const L = S.carLamp?.light; if (L) { L.color.setHex(on ? 0xff2a22 : 0x2a62ff); L.distance = alarm ? 16 : 11; L.decay = 1.4; L.intensity = alarm ? 3.2 : 1.6; L.position.set(c.x, (nav.floors.get(GARAGE.floor)?.y ?? 0) + 1.9, c.z); }
+    } else if (S.carLamp) { S.carLamp.release(); S.carLamp = null; }
+    if (!alarm) return;
+    S.alarmT -= dt;
+    if ((S.sirenT = (S.sirenT || 0) - dt) <= 0) { S.sirenT = 0.5; S.sirenHi = !S.sirenHi; const at = new THREE.Vector3(c.x, (nav.floors.get(GARAGE.floor)?.y ?? 0) + 1, c.z); if (p.distanceTo(at) < 70) G.audio?.play?.('telegraph', { pos: at, gain: 0.8, pitch: S.sirenHi ? 1.35 : 1.0 }); }
+    if (!follow && (S.alarmSpawn -= dt) <= 0) { S.alarmSpawn = GARAGE.alarm.every; const A = GARAGE.alarm; for (let k = 0; k < A.each; k++) { const q = hidden(A.near, A.far); if (q) spawn(q, { kind: k % 3 === 2 ? 'runner' : 'walker', hunt: true, state: 'alert' }); } }
+    if (S.alarmT <= 0) { S.alarmT = 0; G.hud?.radio?.('警报总算停了。', 3); }
+  }
+  /** 要轰开的那一步：门已经轰开了（这一步之前就被榴弹炸开的也算）就算完 */
+  function breachTick() {
+    const st = S.plan?.stages?.[S.stage]; if (st?.kind !== 'breach') return;
+    if (breaches.get(st.breach)?.broken) autoCut();
+  }
   /** 被堵的那段楼梯走不上去：人一踏进去就退回来 */
   function wall() {
     const g = activeGate(S.plan, S.stage), p = G.player.pos, st = G.physics.stateOf?.(p);
@@ -2830,7 +2904,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       if (Number.isFinite(v.bomb)) S.bombAt = v.bomb;
       if (v.demo && !demo.chosen) { demo.offer(1); demo.accept(); }
     },
-    mission, reset, state: S, walls, doors, demo, get seals() { return seals; }, addNoise, horde, pacing, spawnSpecial, spawnBrute, supplies, inArea, climbRule, mustClear, onRoof, roofExits, roofRim, roofOpen, housings, exposedNow, mateBites, guestHurt, refuge, makeRoom, inView,
+    mission, reset, state: S, walls, doors, breaches, demo, get seals() { return seals; }, addNoise, horde, pacing, spawnSpecial, spawnBrute, supplies, inArea, climbRule, mustClear, onRoof, roofExits, roofRim, roofOpen, housings, exposedNow, mateBites, guestHurt, refuge, makeRoom, inView,
     /** 爬楼那几层的落点一口气算完（测试、调试跳关用；游戏里开局起分帧算） */
     prepareFloors() { while (S.spotJob) if (S.spotJob.next().done) S.spotJob = null; return S.spots; },
     get plan() { return S.plan; },
@@ -2840,6 +2914,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       if (enabled && S.plan && !S.spotJob && S.hold < 0 && !S.landed) prepStep(Math.max(0, SIEGE.sweep.prep - exitsTick(SIEGE.sweep.prep)));
       for (const b of blocks) { b.userData.update?.(dt, G); b.userData.onTick?.(dt); }
       doorsTick(dt);
+      breaches.update(dt);
       flareLight(dt);
       if (playing() && !director.riding) walls.update(dt);
       if (enabled && S.loadout && director.state.mission === S.mission && (G.game?.state === 'playing' || G.game?.state === 'intro')) loadout();
@@ -2854,8 +2929,8 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       syncStage();
       if (director.riding) { clockEl?.classList.add('off'); return; }
       // 联机客户端：只管自己走不走得过去（关卡、范围），丧尸、尸潮、守屋顶都在主机上算
-      if (follow) { wall(); leash(); noiseEl?.classList.add('off'); return; }
-      wall(); leash(); genTick(dt); lockersTick(); escortTick(dt); sneakTick(dt); carryTick(dt); holdoutTick(dt); pinTick(); flingTick(dt); acidTick(dt); recycle(dt); floorsTick(dt); ambient(dt); holdTick(dt); safeTalkTick(dt);
+      if (follow) { wall(); leash(); garageTick(dt); noiseEl?.classList.add('off'); return; }
+      wall(); leash(); garageTick(dt); breachTick(); genTick(dt); lockersTick(); escortTick(dt); sneakTick(dt); carryTick(dt); holdoutTick(dt); pinTick(); flingTick(dt); acidTick(dt); recycle(dt); floorsTick(dt); ambient(dt); holdTick(dt); safeTalkTick(dt);
       // 响动：安静一会儿才开始往下掉；攒满会把下一波尸潮催来
       S.hordeCool -= dt;
       if ((S.quietT += dt) > SIEGE.noise.quiet) S.noise = Math.max(0, S.noise - SIEGE.noise.decay * dt);
@@ -2875,7 +2950,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       if (S.bruteT >= 0 && (S.bruteT -= dt) < 0 && !spawnBrute() && !holding() && (S.bruteTry = (S.bruteTry || 0) + 1) < 60) S.bruteT = 0.5;
       if (noiseEl) { noiseEl.classList.remove('off'); noiseEl.classList.toggle('hot', S.noise > 70); noiseEl.querySelector('b').style.width = `${Math.min(100, S.noise)}%`; }
     },
-    dispose() { if (typeof window !== 'undefined') window.removeEventListener('keydown', onDropKey); dropBtn?.remove(); for (const a of acids.splice(0)) a.dispose(); acidMat.dispose(); acidBall.dispose(); acidDisc.dispose(); walls.dispose(); doors.dispose(); seals?.dispose(); steps = []; root.removeFromParent(); noiseEl?.remove(); clockEl?.remove(); G.liftAllow = null; G.stairBlock = null; },
+    dispose() { if (typeof window !== 'undefined') window.removeEventListener('keydown', onDropKey); dropBtn?.remove(); for (const a of acids.splice(0)) a.dispose(); acidMat.dispose(); acidBall.dispose(); acidDisc.dispose(); walls.dispose(); doors.dispose(); breaches.dispose(); seals?.dispose(); steps = []; root.removeFromParent(); noiseEl?.remove(); clockEl?.remove(); G.liftAllow = null; G.stairBlock = null; },
   };
   return api;
 }

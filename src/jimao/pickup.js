@@ -12,7 +12,7 @@ import * as THREE from 'three';
  * fly 秒内飞完，dip：枪往下沉多少（0–1）、多久，toast：「拿到 · …」显示几秒
  */
 export const PICKUP = Object.freeze({
-  stages: Object.freeze(['crank', 'crowbar', 'pistol', 'note', 'card', 'fuel', 'tool', 'open', 'locker', 'switch', 'flare']),
+  stages: Object.freeze(['crank', 'crowbar', 'pistol', 'note', 'card', 'fuel', 'tool', 'open', 'locker', 'switch', 'flare', 'patrol']),
   gates: Object.freeze(['lock']),
   missions: Object.freeze(['item']),
   flyKinds: Object.freeze(['crank', 'crowbar', 'pistol', 'note', 'tool', 'item']),

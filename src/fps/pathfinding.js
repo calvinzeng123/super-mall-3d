@@ -1,6 +1,6 @@
 // Deterministic tactical navigation. Model/voice commands choose a destination;
 // every movement and visibility decision is checked against the venue physics.
-import { clear, step, sightBlocked } from '../layout/nav.js';
+import { clear, step, sightBlocked, NAV } from '../layout/nav.js';
 import { toW } from '../layout/geom.js';
 
 const caches = new WeakMap();
@@ -167,6 +167,13 @@ export function connectorsFor(nav) {
   if (!caches.has(nav)) caches.set(nav, { grids: new Map(), connectors: null });
   const cache = caches.get(nav);
   if (cache.connectors) return cache.connectors;
+  // 连接表只管「这儿有没有一个口子」：丧尸围城的卷帘、要轰开的门（门禁墙里 gate.barrier 的那些）一会儿关一会儿开，
+  // 算表的时候先当它们开着（关着的照样由同层寻路挡住）——不然在门关着的时候算了表，门轰开以后这个口子永远找不到
+  const shut = [];
+  for (const F of nav.floors.values()) for (const w of F.walls) if (w.gate?.barrier && !w.gate.open) { w.gate.open = true; shut.push(w.gate); }
+  try { return (cache.connectors = buildConnectors(nav)); } finally { for (const g of shut) g.open = false; }
+}
+function buildConnectors(nav) {
   const connectors = [], add = (id, a, b, points, kind) => {
     connectors.push({ id, a, b, points, kind });
     connectors.push({ id: `${id}:reverse`, a: b, b: a, points: [...points].reverse(), kind });
@@ -193,8 +200,28 @@ export function connectorsFor(nav) {
       if (clear(nav, a) && clear(nav, b) && traceMotion(nav, a, b) && traceMotion(nav, b, a)) { add(sl.id, a, b, [a, b], sl.kind); found = true; }
     }
   }
-  cache.connectors = connectors;
   return connectors;
+}
+
+const crosses = (ax, az, bx, bz, cx, cz, dx, dz) => {
+  const d1 = (bx - ax) * (cz - az) - (bz - az) * (cx - ax), d2 = (bx - ax) * (dz - az) - (bz - az) * (dx - ax);
+  const d3 = (dx - cx) * (az - cz) - (dz - cz) * (ax - cx), d4 = (dx - cx) * (bz - cz) - (dz - cz) * (bx - cx);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+};
+/**
+ * 门洞、楼梯、扶梯这种连接现在过不过得去：两头那两层上有没有一道关着的卷帘 / 要轰开的门（门禁墙里 gate.barrier 的）正好横在这一步上
+ * （门洞上那道、梯口外面那道）。连接表是按「口子开着」算的（见 connectorsFor），关没关每次找路时现查；电梯不查
+ */
+export function connectorOpen(nav, c) {
+  if (c.kind === 'lift' || !c.a || !c.b) return true;
+  const cell = NAV.cell;
+  for (const f of [c.a.floor, c.b.floor]) {
+    const F = nav.floors.get(f); if (!F?.gated) continue;
+    for (let gx = Math.floor(Math.min(c.a.x, c.b.x) / cell); gx <= Math.floor(Math.max(c.a.x, c.b.x) / cell); gx++)
+      for (let gz = Math.floor(Math.min(c.a.z, c.b.z) / cell); gz <= Math.floor(Math.max(c.a.z, c.b.z) / cell); gz++)
+        for (const i of F.grid.get(`${gx},${gz}`) || []) { const w = F.walls[i]; if (w?.gate?.barrier && !w.gate.open && crosses(c.a.x, c.a.z, c.b.x, c.b.z, w.x0, w.z0, w.x1, w.z1)) return false; }
+  }
+  return true;
 }
 
 function connectorRoute(nav, start, target, banned) {
@@ -210,7 +237,7 @@ function connectorRoute(nav, start, target, banned) {
       return route;
     }
     for (const c of floors.get(cur.p.floor) || []) {
-      if (banned.has(`${cur.id}>${c.index}`)) continue;
+      if (banned.has(`${cur.id}>${c.index}`) || !connectorOpen(nav, c)) continue;
       const g = cur.g + distance(cur.p, c.a) + distance(c.a, c.b) + Math.abs(c.a.y - c.b.y) * 2;
       if (g >= (costs.get(c.index) ?? Infinity)) continue;
       costs.set(c.index, g); parents.set(c.index, cur.id);
