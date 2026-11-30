@@ -519,7 +519,8 @@ export function createSquad(G, { scene, nav, zombies, siege = null, director = n
     }
     /** 名牌（和队友栏）上显示的名字：联机时换成玩家的昵称，走了换回角色名 */
     m.rename = (text) => { const t = text || member.name; if (t === m.label) return; m.label = t; tag?.userData.rename?.(t); const row = hud?.children?.[everyone.indexOf(m)]?.querySelector?.('em'); if (row) row.textContent = t; };
-    Object.assign(m, { place, warp, update, pose, goDown, getUp, fire, sees, setHeld, held: heldMesh, rArm });
+    // aimNode / lampNode：枪那一组、胸前那盏灯——队友的手电光柱（squad-torches.js）从灯上打出去、朝枪指的方向
+    Object.assign(m, { place, warp, update, pose, goDown, getUp, fire, sees, setHeld, held: heldMesh, rArm, aimNode: aim, lampNode: lamp });
     return m;
   }
 
