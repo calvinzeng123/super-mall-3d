@@ -918,7 +918,7 @@ test('治疗：轻伤先吃药、重伤用医疗包；医疗包包扎 2.6 秒回
   step(0.1); assert.equal(supplies.inv.pills, 2); assert.equal(thrown.fire, 1); assert.equal(supplies.drops.length, 2, '远处的、楼上的没捡');
   assert.ok(supplies.drops.includes(kit) && supplies.drops.includes(up) && !supplies.drops.includes(pill) && !supplies.drops.includes(fire));
   supplies.place('pills', { x: p.x + 0.4, y: p.y, z: p.z }); step(0.2); assert.equal(supplies.drops.length, 3, '带满了：留在原地');
-  const snap = supplies.snapshot(); assert.deepEqual({ ...snap }, { medkit: 0, pills: 2, frag: 2, fire: 1, lure: 0, hp: 100, smg: false, shells: -1, melee: 'knife' });
+  const snap = supplies.snapshot(); assert.deepEqual({ ...snap }, { medkit: 0, pills: 2, frag: 2, fire: 1, lure: 0, hp: 100, smg: false, shells: -1, melee: 'knife', buck: -1 });
   supplies.reset(); assert.equal(supplies.drops.length, 0); assert.equal(supplies.inv.pills, 0);
   thrown.fire = 0; player.health = 20; supplies.restore(snap); assert.equal(supplies.inv.pills, 2); assert.equal(thrown.fire, 1); assert.equal(player.health, 100);
   player.health = 20; supplies.restore({ ...snap, hp: 12 }); assert.equal(player.health, SUPPLY.restoreHp, '重来时血量至少 60');
@@ -1239,7 +1239,9 @@ test('商场段：锁在三层的店里 → 手摇柄、摇开卷帘 → 撬棍�
   cut(2); run(0.1); // 值班表 + 门禁卡
   // 发电机：打着以后倒计时，期间下一步（按开卷帘）锁着、一拨拨来；走完才放开
   cut(2); run(0.2); assert.ok(S.genT > MALL.gen.seconds - 1); // 油桶 + 发电机 assert.equal(m.objectives[at('open')].locked, true, '发电机没带起来，卷帘按不动');
-  const h0 = zombies.alive().filter((z) => z.hunt).length; run(MALL.gen.every + 2); assert.ok(zombies.alive().filter((z) => z.hunt).length > h0, '发电机的动静招来几只');
+  // 改过（第十轮）：数招来了几只，不数在场追人的净增——楼上楼下隔着关着的卷帘追人的现在寻路找不到路（连接表关没关现查），看不见时照规矩收回去
+  const born = []; { const sp = G.enemies.spawn.bind(G.enemies); G.enemies.spawn = (t, pos, o) => { const z = sp(t, pos, o); if (z && o?.hunt) born.push(z); return z; }; }
+  run(MALL.gen.every + 2); assert.ok(born.length >= MALL.gen.each, '发电机的动静招来几只');
   run(MALL.gen.seconds); assert.equal(S.genT, 0); assert.equal(m.objectives[at('open')].locked, false); assert.ok(msgs.some((t) => /发电机带起来了/.test(t)));
   cut(1); run(0.2);
   assert.equal(siege.inArea({ floor: 'P1-1F', x: -169, z: -90 }), true, '卷帘开了：能下一层'); assert.equal(siege.inArea({ floor: 'ground', x: 0, z: 0 }), false);

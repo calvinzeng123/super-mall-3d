@@ -2800,6 +2800,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
   /** 车库：巡逻车的警灯一直闪（人在 bar.lamp 米内借一盏灯池里的灯，红蓝交替照着四周）；开了后备箱警报响 alarm.seconds 秒，隔几秒从看不见的地方来几只 */
   function garageTick(dt) {
     const P = S.plan, i = P?.stageOf?.('patrol') ?? -1; if (i < 0) return;
+    if (S.alarmT > 0 && S.stage > i + 2) S.alarmT = 0; // 已经走过去了（合了闸、读档 / 调试跳步）：警报不再响
     const car = S.mission?.objectives?.[i]?.object, c = P.garage.car, p = G.player.pos, alarm = S.alarmT > 0;
     S.barT = (S.barT || 0) + dt;
     const on = car?.userData?.flash?.(S.barT, dt, alarm);
