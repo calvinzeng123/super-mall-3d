@@ -115,6 +115,8 @@ export const SIEGE = Object.freeze({
     // 楼下的点另撒一圈在航线外侧（离外墙 far 米），朝外的那挺也有东西打
     flip: Object.freeze({ every: 22, turn: 3.5, first: 16 }), far: Object.freeze([32, 52]) }),
   ammo: Object.freeze({ rifle: 30, reserve: 90 }),
+  // 楼里那道要轰开的门（最后一道关放工具的那一户）：人走到 near 米内，屋里先挤上 count 只
+  pack: Object.freeze({ count: 6, near: 22 }),
   // 安全点那句「这儿暂时安全」：等 near 米内没有在追人的丧尸、连着 calm 秒再说（以前清完关卡马上说，常常正被几只围着咬）；等了 cap 秒还在打，换一句不说「安全」的
   safeTalk: Object.freeze({ near: 15, calm: 2, cap: 20 }),
   // 被拍飞 / 掀飞以后：飞着撞上墙（一帧里速度掉一大半）再掉 wall 点血，落地掉 land 点；最多算 seconds 秒
@@ -261,8 +263,28 @@ export function siegePlan(rng, layout, nav, runs, tower = TOWERS.A) {
   // 商场楼顶（siege-mallroof.js）：守点之后、下车库之前，同一部楼梯先上楼顶架天线（直升机靠它的信号找人）。也是最后才抽
   const roof = roofStages(layout, nav, rng, tower);
   if (roof) { stages.splice(after, 0, ...roof.stages); for (const g of gates) g.stage += roof.stages.length; }
+  // 楼里给霰弹枪的活儿：最后一道关放工具的那一户，门口被杂物堵死、屋里挤满了——轰开、贴脸打。插在那一道关的「找工具」前面
+  const breaches = [garage.breach], flat = flatBreach(layout, nav, stages, gates);
+  if (flat) { const k = stages.indexOf(flat.tool); stages.splice(k, 0, flat.stage); gates[gates.length - 1].stage += 1; breaches.push(flat.breach); }
   const at = (id) => stages.findIndex((q) => q.id === id);
-  return { tower, stages, gates, pad, flare, mall, garage, roof, breaches: [garage.breach], armsStage: at('arms'), powerStage: at('power'), stageOf: at };
+  return { tower, stages, gates, pad, flare, mall, garage, roof, breaches, armsStage: at('arms'), powerStage: at('power'), stageOf: at };
+}
+/**
+ * 最后一道关放工具的那一户：入户门那一截（门脸上 entryDoor.at 那儿、宽 entryDoor.width）登记成要轰开的杂物堆（siege-breach.js 的 junk），
+ * 人站在门外走廊上打。返回 { stage, breach, tool }；那一户没有入户门的数据返回 null。纯函数
+ */
+export function flatBreach(layout, nav, stages, gates) {
+  const g = gates[gates.length - 1], tool = stages.find((q) => q.kind === 'tool' && q.gate === gates.length - 1), site = tool?.site;
+  const lv = site && layout.levels.find((l) => l.id === site.floor), u = lv?.units?.find((q) => q.id === site.unit), f = u?.wfronts?.[0], e = u?.residence?.entryDoor, lf = u?.fronts?.[0];
+  if (!f || !e || typeof e.at !== 'number' || !lf) return null;
+  const face = doorOutside(layout, site, nav); if (!face) return null;
+  const L = Math.hypot(f.x1 - f.x0, f.z1 - f.z0) || 1, tx = (f.x1 - f.x0) / L, tz = (f.z1 - f.z0) / L, k = (e.at - lf.x0) / ((lf.x1 - lf.x0) || 1);
+  const mx = f.x0 + (f.x1 - f.x0) * k, mz = f.z0 + (f.z1 - f.z0) * k, half = (e.width || 1) / 2 + 0.12;
+  const breach = { id: 'flat', kind: 'junk', floor: site.floor, extra: [], x0: mx - tx * half, z0: mz - tz * half, x1: mx + tx * half, z1: mz + tz * half, y: lv.elev, face: { x: face.x, z: face.z }, seed: 53, inside: (site.spots || [site]).map((q) => ({ x: q.x, y: lv.elev, z: q.z })) };
+  const n = g.n, room = tool.label.split(' · ').at(-1).replace(/^\d+F /, '');
+  const stage = { id: 'breach1', kind: 'breach', breach: 'flat', floor: site.floor, site: { floor: site.floor, x: face.x, y: lv.elev, z: face.z }, label: `杂物堵死的门 · ${n}F ${room}`, verb: '轰开',
+    text: `${n}F：${tool.tool}在 ${room} 里，门口被杂物堵死了，里面一阵阵挠门的声音。霰弹枪凑近了轰开——屋里挤满了，退着打`, hud: `${n}F · 轰开 ${room} 门口的杂物`, noise: 0 };
+  return { stage, breach, tool };
 }
 
 /** 现在走到第 stage 步（已经完成了 stage 步）时，哪一道关还拦着：没有了返回 null */
@@ -913,7 +935,7 @@ export const LOOT = Object.freeze({
   // 巡逻车（安全点）：医疗包、一盒霰弹；要轰开的门跟前再放一盒霰弹（霰弹打光了也不至于卡在门口——实在没有还能拿斧子劈，慢）
   patrol: Object.freeze(['medkit', 'buck']), breach: Object.freeze(['buck']), antenna: Object.freeze(['medkit', 'ammo', 'shell']),
   tool: Object.freeze([['fire', 'pills'], ['lure', 'ammo'], ['frag', 'pills'], ['fire', 'ammo']]),
-  gate: Object.freeze([['medkit', 'ammo'], ['medkit', 'launcher', 'lure'], ['medkit', 'shell', 'fire']]),
+  gate: Object.freeze([['medkit', 'ammo'], ['medkit', 'launcher', 'buck'], ['medkit', 'shell', 'fire']]), // 第二道关：最后那道关前面要轰门，霰弹放在这儿（第十轮把诱饵弹换成了一盒霰弹）
 });
 /** 第 i 步的补给清单。纯函数 */
 export function lootOf(plan, i) {
@@ -1328,7 +1350,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     // 血不会自己回（原游戏的缓慢回血只在零点突围里留着）；医疗包、止痛药、地上的补给只有这个模式有
     G.noRegen = enabled; G.speedMul = 1; if (!enabled) G.weapon?.lock?.([]);
     if (supplies) { supplies.enabled = enabled; supplies.reset(); }
-    Object.assign(S, { bombAt: -1, look: null, carry: false, canAt: null, dropT: 0, carryT: 0, sleepers: null, sneakSaid: false, escortT: 0, holdT: 0, holdSpawn: 0, holdDirs: null, holdK: 0, surgeT: 0, surgeSaid: false, stage: 0, noise: 0, quietT: 0, hordeCool: 6, spawnT: 2, hold: -1, waveI: 0, land: -1, landed: false, sweep: null, holdPlan: null, hasSafe: false, hasInside: false, cores: null, genT: 0, genSpawn: 0, popped: null, tellT: 0, loadout: false, pin: null, fling: null, bruteT: -1, brutes: 0, lastSpecial: '', seeded: new Map(), passTold: false, climbText: '', safeFloor: null, hasFloor: false, run: null, hereF: null, leashT: 0, safeTalk: null, recycleLog: [], bruteTry: 0, refilled: 0, recycleT: 0, wakeT: 0, dropT2: 0, pourQ: null, pourK: 0, retireT: 0, retired: 0, surgeWave: null, flareLamp: null, flareT: 0, trickleT: null, alarmT: 0, alarmSpawn: 0, sirenT: 0, barT: 0, antT: 0, antSpawn: 0, antK: 0, guards: null });
+    Object.assign(S, { bombAt: -1, look: null, carry: false, canAt: null, dropT: 0, carryT: 0, sleepers: null, sneakSaid: false, escortT: 0, holdT: 0, holdSpawn: 0, holdDirs: null, holdK: 0, surgeT: 0, surgeSaid: false, stage: 0, noise: 0, quietT: 0, hordeCool: 6, spawnT: 2, hold: -1, waveI: 0, land: -1, landed: false, sweep: null, holdPlan: null, hasSafe: false, hasInside: false, cores: null, genT: 0, genSpawn: 0, popped: null, tellT: 0, loadout: false, pin: null, fling: null, bruteT: -1, brutes: 0, lastSpecial: '', seeded: new Map(), passTold: false, climbText: '', safeFloor: null, hasFloor: false, run: null, hereF: null, leashT: 0, safeTalk: null, recycleLog: [], bruteTry: 0, refilled: 0, recycleT: 0, wakeT: 0, dropT2: 0, pourQ: null, pourK: 0, retireT: 0, retired: 0, surgeWave: null, flareLamp: null, flareT: 0, trickleT: null, alarmT: 0, alarmSpawn: 0, sirenT: 0, barT: 0, antT: 0, antSpawn: 0, antK: 0, guards: null, packed: false });
     // 爬楼摆的丧尸收回去、重新记（读档以后按人站的地方重新摆，不会摆两遍）
     for (const z of zombies.pool) if (z.seed) { if (z.active) z._deactivate(); z.seed = null; }
     // 近战：新开一局只有刀（消防斧在店门外的消火栓箱里）；从存档点重来的等开打第一帧再给（只给不收，见 update 的 meleeSync）
@@ -1388,9 +1410,9 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
         }
       }
       segs.push(...restSegs);
-      // 车库段：一直落着卷帘的门洞（公寓：美食广场通公寓地下一层那道，不让人绕过车库）——门洞两边的楼层都登记成墙，样子只画一道
+      // 车库段：一直落着卷帘的门洞（公寓：美食广场通公寓地下一层、商场二层通公寓二层那两道，不让人绕过车库）——门洞两边的楼层都登记成墙，样子每处只画一道
       const gs = (S.plan.garage?.seals || []).map((q) => ({ ...q, h: DEFENSE.seal.height, kind: 'door' })), drawn = new Set();
-      segs.push(...gs.filter((q) => { const k = `${q.x0},${q.z0},${q.x1},${q.z1}`; if (drawn.has(k)) return false; drawn.add(k); return true; }));
+      segs.push(...gs.filter((q) => { const k = `${q.x0},${q.z0},${q.x1},${q.z1},${Math.round(q.y)}`; if (drawn.has(k)) return false; drawn.add(k); return true; }));
       shopSeal = buildSeals(root, segs); solidSeals(nav, [...segs, ...gs]);
       if (rescueSegs.length) steps.push({ until: 'rescue', bars: rescueSegs.map((q, i) => doors.add({ id: `rescue:${i}`, ...q, kind: 'shutter' })).filter(Boolean) });
       // 店门外的消火栓箱（斧子是补给那边的捡拾物，新开一局才挂进去：placeAxe）
@@ -2879,7 +2901,16 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
   /** 要轰开的那一步：门已经轰开了（这一步之前就被榴弹炸开的也算）就算完 */
   function breachTick() {
     const st = S.plan?.stages?.[S.stage]; if (st?.kind !== 'breach') return;
-    if (breaches.get(st.breach)?.broken) autoCut();
+    const b = breaches.get(st.breach);
+    if (b?.broken) { autoCut(); return; }
+    // 楼里那一户：人走到这层、离门口不远了，屋里先挤上一群（门堵着出不来，轰开以后一起扑出来）
+    const spec = S.plan.breaches?.find((q) => q.id === st.breach), p = G.player.pos;
+    if (spec?.inside && !S.packed && floorAt(p) === st.floor && Math.hypot(p.x - st.site.x, p.z - st.site.z) < SIEGE.pack.near) {
+      S.packed = true;
+      while (freeSlots() < SIEGE.pack.count + 2 && makeRoom()) { /* 腾位置 */ }
+      for (let k = 0; k < SIEGE.pack.count; k++) { const q = spec.inside[k % spec.inside.length], a = k * 2.4; spawn({ x: q.x + Math.cos(a) * 0.5 * (k >= spec.inside.length ? 1 : 0), y: q.y, z: q.z + Math.sin(a) * 0.5 * (k >= spec.inside.length ? 1 : 0) }, { kind: k % 3 === 1 ? 'runner' : 'walker', state: 'idle' }); }
+      say('门后面有动静……不止一只。', 2.4);
+    }
   }
   /** 被堵的那段楼梯走不上去：人一踏进去就退回来 */
   function wall() {

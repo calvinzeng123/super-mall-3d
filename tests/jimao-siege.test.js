@@ -30,7 +30,7 @@ const L = buildPlayableLayout({ mode: 'arcade' }), nav = buildNav(L, { gates: 'o
 const seq = (seed) => { let s = seed; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); for (let i = 0; i < 5; i++) r(); return r; };
 const elev = (id) => L.levels.find((l) => l.id === id).elev;
 // 一局的步骤（第十轮：一层守点之后加了商场楼顶架天线、地下车库那两步——巡逻车拿霰弹枪、轰开去那栋楼路上的门；见 jimao-siege-garage.test.js）
-const STAGE_KINDS = Object.freeze(['crank', 'shutter', 'crowbar', 'rescue', 'escort', 'pry', 'sneak', 'pistol', 'note', 'card', 'fuel', 'gen', 'open', 'locker', 'holdout', 'antenna', 'patrol', 'breach', 'switch', 'tool', 'gate', 'tool', 'gate', 'tool', 'gate', 'flare']);
+const STAGE_KINDS = Object.freeze(['crank', 'shutter', 'crowbar', 'rescue', 'escort', 'pry', 'sneak', 'pistol', 'note', 'card', 'fuel', 'gen', 'open', 'locker', 'holdout', 'antenna', 'patrol', 'breach', 'switch', 'tool', 'gate', 'tool', 'gate', 'breach', 'tool', 'gate', 'flare']); // 最后一道关的工具那一户门口要先轰开
 
 test('抽一局：武器柜 → 合闸 → 三道关（各一件工具、一处关卡）→ 信号弹；三道关种类不同、楼层一道比一道高，每一步的位置都在那一层的空地上', () => {
   const seen = new Set();
@@ -932,7 +932,7 @@ test('围城里的补给和安全点：不回血；武器柜、工具间、楼�
   assert.equal(G.noRegen, true); assert.equal(supplies.enabled, true);
   const plan = siege.plan, kinds = () => supplies.drops.map((d) => d.kind).sort().join(',');
   // 开局：武器柜 1 样 + 三间工具间各 2 样 + 楼顶 2 样 + 店门外消火栓箱里的斧子；合闸、清关的补给还没出来
-  assert.equal(supplies.drops.length, LOOT.pistol.length + LOOT.locker.length + LOOT.holdout.length + LOOT.breach.length + 6 + LOOT.flare.length + 1); // 车库那道门跟前一盒霰弹（巡逻车那儿是安全点，记的时候才摆）
+  assert.equal(supplies.drops.length, LOOT.pistol.length + LOOT.locker.length + LOOT.holdout.length + plan.breaches.length * LOOT.breach.length + 6 + LOOT.flare.length + 1); // 每道要轰开的门跟前一盒霰弹（巡逻车、楼顶天线那儿是安全点，记的时候才摆）
   assert.ok(!supplies.drops.some((d) => d.kind === 'medkit' && Math.abs(d.pos.y - plan.stages[plan.powerStage].site.y) < 0.5 && Math.hypot(d.pos.x - plan.stages[plan.powerStage].site.x, d.pos.z - plan.stages[plan.powerStage].site.z) < 3));
   for (let i = 0; i < plan.stages.length; i++) {
     const list = lootOf(plan, i), st = plan.stages[i]; if (i < plan.armsStage && st.kind !== 'pistol') { assert.equal(list.length, 0, '商场段的小步骤不出补给'); continue; } assert.ok(list.length >= 1 && list.length <= (st.kind === 'flare' ? 4 : 3), st.id); // 楼顶信号弹旁边多一颗手雷（守屋顶用）

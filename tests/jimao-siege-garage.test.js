@@ -7,7 +7,7 @@ import { buildPlayableLayout } from '../src/layout/playable.js';
 import { buildNav, landAt, clear, step } from '../src/layout/nav.js';
 import { createMapPhysics } from '../src/jimao/physics.js';
 import { stairRuns } from '../src/jimao/stairs.js';
-import { createSiege, siegePlan, TOWERS, stairLanding, LOOT } from '../src/jimao/siege.js';
+import { createSiege, siegePlan, TOWERS, stairLanding, LOOT, SIEGE } from '../src/jimao/siege.js';
 import { addZombies, ZOMBIE } from '../src/jimao/zombie.js';
 import { createPathfinder } from '../src/jimao/pathfinder.js';
 import { GARAGE, garageStages, carPoly, patrolCarModel } from '../src/jimao/siege-garage.js';
@@ -253,5 +253,30 @@ test('楼顶一步步来：人上到屋面，天线周围看不见的地方游�
     run(MALLROOF.hold.seconds, false);
     assert.equal(siege.state.antT, 0); assert.equal(director.state.checkpoint?.label, '商场楼顶'); assert.equal(director.state.checkpoint.stage, i + 1);
     assert.equal(w.m.objectives[i + 1].locked, false); assert.ok(msgs.some((t) => /信号发出去了/.test(t)));
+  } finally { w.siege.reset(); releaseBarrierWalls(nav); }
+});
+
+test('楼里给霰弹枪的活儿（两栋楼、很多种子）：最后一道关放工具的那一户，门口杂物堵死——在「找工具」前面；门关着进不了屋、轰开就进得去；人走到这层门口，屋里先挤上一群；第二道关的安全点有一盒霰弹', () => {
+  assert.ok(LOOT.gate[1].includes('buck'), '第二道关（最后那道门之前的安全点）有霰弹');
+  for (const T of [TOWERS.A, TOWERS.T1]) for (const seed of [1, 7, 21, 99, 1234, 777]) {
+    const plan = siegePlan(seq(seed), L, nav, runs, T), at = plan.stageOf, b = plan.breaches.find((q) => q.id === 'flat'), st = plan.stages[at('breach1')], tool = plan.stages[at('breach1') + 1];
+    assert.ok(b && st, `${T.id} ${seed} 有这一步`); assert.equal(b.kind, 'junk'); assert.equal(tool.kind, 'tool'); assert.equal(tool.gate, plan.gates.length - 1); assert.equal(st.floor, tool.floor);
+    assert.equal(plan.stages[plan.gates.at(-1).stage - 1], tool, '工具还是在关卡前一步');
+    const q = landAt(nav, st.site.x, st.site.z, st.site.y + 0.6); assert.ok(q && q.floor === st.floor && clear(nav, q), '门外站得住'); assert.ok(segPoint(b, st.site.x, st.site.z).d < 2.2, '站在门口');
+    near(Math.hypot(b.x1 - b.x0, b.z1 - b.z0), 1.2, 0.5, '门洞那么宽'); assert.ok(b.inside.length >= 1);
+  }
+  const w = world(21, 'A'), { plan, siege, G, cut, run, msgs } = w, at = plan.stageOf, st = plan.stages[at('breach1')], tool = plan.stages[at('breach1') + 1];
+  try {
+    const face = { floor: st.floor, x: st.site.x, y: st.site.y, z: st.site.z }, room = { floor: tool.floor, x: tool.site.x, y: tool.site.y, z: tool.site.z };
+    assert.equal(route(face, room), null, '门堵着：进不了屋');
+    cut(at('breach1')); run(0.1); assert.equal(siege.state.stage, at('breach1'));
+    G.player.pos.set(st.site.x, st.site.y, st.site.z); run(0.1, true);
+    assert.equal(siege.state.packed, true); assert.ok(msgs.some((t) => /门后面有动静/.test(t)));
+    const inside = w.zombies.pool.filter((z) => z.active && z.alive && Math.hypot(z.pos.x - tool.site.x, z.pos.z - tool.site.z) < 6);
+    assert.ok(inside.length >= SIEGE.pack.count - 1, `屋里 ${inside.length} 只`);
+    const b = siege.breaches.get('flat'); assert.equal(b.kind, 'junk');
+    for (let k = 0; k < 3; k++) siege.breaches.hit('flat', 70); run(0.1, true);
+    assert.equal(b.broken, true, '三枪轰开'); assert.equal(siege.state.stage, at('breach1') + 1, '这一步算完');
+    assert.ok(route(face, room), '轰开了：进得去');
   } finally { w.siege.reset(); releaseBarrierWalls(nav); }
 });

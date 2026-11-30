@@ -17,7 +17,7 @@ import { Kit, propMats } from './siege-props.js';
  * alarm：开了后备箱，警报响 seconds 秒——一开始马上来 burst 只，之后隔 every 秒从看不见的地方（near–far 米）来 each 只；响动 noise；
  * bar：警灯一闪多久、多远以内借一盏灯池里的灯照亮四周；
  * breach：每栋楼路上那道要轰开的（kind 见 siege-breach.js；x0 … z1 是导航里那段墙，extra：门洞另一边的楼层也挡上；face：人站着打的那一点）；
- * seal：一直落着卷帘的门洞（不让人绕过车库，世界坐标线段、两边楼层都挡）
+ * seal：一直落着卷帘的门洞（不让人绕过车库，世界坐标线段、两边楼层都挡；同一高度只画一道）
  */
 export const GARAGE = Object.freeze({
   floor: 'P1-B1', stair: 'P1-W-ST',
@@ -31,7 +31,8 @@ export const GARAGE = Object.freeze({
     T1: Object.freeze({ kind: 'boards', floor: 'P1-B1', extra: Object.freeze([]), x0: -268.05, z0: -224, x1: -265.95, z1: -224, face: Object.freeze([-267, -221.4]), where: '北区 1 号楼地库电梯厅',
       text: '北区 1 号楼地库电梯厅的门被人从外面用木板钉死了——凑近了用霰弹枪轰开（榴弹也行）', hud: '轰开电梯厅门上的木板' }),
   }),
-  seal: Object.freeze({ A: Object.freeze([Object.freeze({ floors: Object.freeze(['A-B1', 'P1-B1M']), x0: -57, z0: -176.2, x1: -57, z1: -170.7 })]), T1: Object.freeze([]) }),
+  // 公寓：商场通公寓的两处门洞（地下一层美食广场 ↔ 公寓地下一层、商场二层 ↔ 公寓二层，上下正好叠着）一直落着
+  seal: Object.freeze({ A: Object.freeze([Object.freeze({ floors: Object.freeze(['A-B1', 'P1-B1M', 'A-2F', 'P1-2F']), x0: -57, z0: -176.2, x1: -57, z1: -170.7 })]), T1: Object.freeze([]) }),
 });
 
 /** 这一点在 floor 那层站得住（楼面上、四周空着） */
