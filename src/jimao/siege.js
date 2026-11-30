@@ -87,7 +87,11 @@ export const SIEGE = Object.freeze({
   // 只有飞机上看得见、舱门机枪转得过去的才扔、才叫得着飞机（楼里、楼梯间里、射界外的打不着它们，它们也打不着飞机）；crowd：看得见的不到这么多只，扔得按比例稀一点
   // post：屋顶、楼下的守在一个点上（不追人——人在飞机上，追就钻进楼里了），每 every 秒按 lead 秒以后飞机的位置挪到看得见的点（楼下 groundWalk 米以内；屋顶的见 surge）；
   //   备选点屋顶 roofPool、楼下 groundPool 个；离开自己那一层超过 off 秒的收回重放
-  // expose：每只隔 every 秒查一遍看不看得见，连着看得见 on 秒才算露出来、连着看不见 off 秒才算藏起来（HUD 红点、辅助瞄准不闪）
+  // expose：每只隔 every 秒打一遍视线（胸口、头，有一处看得见就算），射界、女儿墙、阳台朝向这几样不用射线的每帧都查；连着看得见 on 秒才算露出来、
+  //   连着看不见 off 秒才算藏起来（HUD 红点、辅助瞄准不闪）；已经露出来的，转到射界边上多让 edge 弧度才算出了射界（贴着边不来回跳）；一帧最多打 rays 条视线。
+  //   第十轮以前是 every 0.25 / on 0.3 / off 0.5、只看胸口：藏起来以后红点还要挂 0.5–0.75 秒（用户：「有一些是看不见的」）
+  // mall：商场屋面上那一群（飞机飞到商场屋面那一段前 mallLead 秒冲出来；别的都清光了就提前出来），算在「商场楼顶 a/b」里，清完才算清扫完
+  // cap：最长飞多久（第十轮加了商场屋面那一段和贴着街飞的一段，150 → 190 秒）
   // post.spread / ms：换点前给备选点重新打分，分到 spread × every 秒里的各帧去做（一帧最多 ms 毫秒），不在一帧里打一百多条跨楼层射线
   // refill：楼下第二批平时降到低空才来；第一批只剩 left 只、或者连着 lull 秒能打的不到 quiet 只（屋顶、阳台都清了），就提前冲出来——不让人干转半圈
   // balcony.front：阳台里的站在离阳台中线往外 front 米（贴着玻璃）；阳台的楼板、挡板挡视线、挡子弹（physics.addOccluder），往里站从飞机上只看得见顶板。
@@ -99,10 +103,10 @@ export const SIEGE = Object.freeze({
   //   每只冲向离自己近的那一处、在它周围 r 米里挤着（每轮有 churn 成的换个位置挤、swap 成的换到最远那一处），跟着飞机绕楼转；在楼梯间盒子里待了 house 秒的收回重放。mix：涌出来的是哪几种；
   //   降到低空时屋顶上剩下的最多 down 只下到楼下（别的收掉、从总数里去掉）
   //   第五轮（用户：「上飞机之前的丧尸可以再多一点」）：一拨 roof 40 只、屋顶同时最多 peak 34 只、起飞时屋顶上至少 start 26 只（以前 30 / 26 / 12）；池子跟着加到 64（zombie.js）
-  sweep: Object.freeze({ roof: 40, window: 12, ground: 18, screamers: 3, cap: 150, throw: Object.freeze({ range: 85, every: 0.6, flight: 1.5, hit: 0.8, hits: 1.5, first: 9, crowd: 5 }),
+  sweep: Object.freeze({ roof: 40, window: 12, ground: 18, mall: 14, mallLead: 4, screamers: 3, cap: 190, throw: Object.freeze({ range: 85, every: 0.6, flight: 1.5, hit: 0.8, hits: 1.5, first: 9, crowd: 5 }),
     surge: Object.freeze({ start: 26, peak: 34, min: 6, max: 46, down: 10, every: 0.3, first: 0.3, rally: 3, gap: 5, per: 9, near: 14, r: 2.6, churn: 0.4, swap: 0.15, house: 2.5, mix: Object.freeze({ walker: 0.5, runner: 0.45, bloater: 0.05, screamer: 0 }) }),
-    post: Object.freeze({ every: 1, lead: 3, groundWalk: 30, roofPool: 80, groundPool: 72, off: 1, spread: 0.8, ms: 1.2 }),
-    expose: Object.freeze({ every: 0.25, on: 0.3, off: 0.5 }), refill: Object.freeze({ left: 2, quiet: 2, lull: 3 }), balcony: Object.freeze({ front: 0.4, low: 0.15 }), prep: 2,
+    post: Object.freeze({ every: 1, lead: 3, groundWalk: 30, roofPool: 80, groundPool: 72, mallPool: 40, off: 1, spread: 0.8, ms: 1.2 }),
+    expose: Object.freeze({ every: 0.12, on: 0.15, off: 0.2, edge: 0.03, rays: 12 }), refill: Object.freeze({ left: 2, quiet: 2, lull: 3 }), balcony: Object.freeze({ front: 0.4, low: 0.15 }), prep: 2,
     // 联机（两挺舱门机枪，twin）：飞机绕楼时隔 every 秒原地调个头（turn 秒转过去）——左右两挺轮流朝着楼扫，另一挺扫外面；起飞 first 秒后第一次调头。
     // 楼下的点另撒一圈在航线外侧（离外墙 far 米），朝外的那挺也有东西打
     flip: Object.freeze({ every: 22, turn: 3.5, first: 16 }), far: Object.freeze([32, 52]) }),
@@ -122,9 +126,14 @@ export const SIEGE = Object.freeze({
  */
 export const TOWERS = Object.freeze({
   A: Object.freeze({ id: 'A', name: '公寓', roof: 'A-RF', roofName: '公寓楼顶', power: 'A-B1', powerName: '公寓地下一层', lift: 'A-ST1', stair: 'A-ST', mall: false,
-    pad: SIEGE.pad, gates: SIEGE.gates, weight: 0.65, parapet: 1.9 }),
+    pad: SIEGE.pad, gates: SIEGE.gates, weight: 0.65, parapet: 1.9,
+    // 清扫时商场屋面那一段（siegeFlight 的 mall）：圈心在公寓西南的商场东翼屋面上，离正中的艺术穹顶（顶高 54 米）44 米以外；那一群站在圈心周围 spread 米内
+    sweepMall: Object.freeze({ x: -99, z: -180, R: 28, spread: 17 }) }),
   T1: Object.freeze({ id: 'T1', name: '北区 1 号楼', roof: 'T1-RF', roofName: '北区 1 号楼楼顶', power: 'P1-B1', powerName: '北区 1 号楼地下一层电梯厅', lift: 'T1-ST-A', stair: 'T1-ST', mall: true,
     pad: Object.freeze({ kind: 'helicopter', x: -249.2, z: -232, yaw: Math.PI / 2 }), gates: Object.freeze([[9, 11], [14, 17], [20, 23]]), around: 'T2', weight: 0.35, parapet: 1.25,
+    // 没有单独的商场屋面那一段：北区 1 号楼就压在商场上，它的「楼下」本来就是商场屋面（deck），降下来以后绕楼那几圈就是贴着商场屋面飞、扫屋面上的。
+    // 试过再加一段绕到方庭天幕南边（x −235、z −170、半径 30）：屋面上那一群大半被天幕挡着打不着，整段拖长三十来秒，屋顶那一拨也追不上飞机——去掉了
+    sweepMall: null,
     // 屋顶只有 36 × 16 米、唯一的出口离信号弹 11 米：门口正对着人，一只只出来就在门口被点名打掉（以前站桩打一整场不掉血）。所以楼梯口出来得密
     // （隔 pour 秒一只、每波 26–30 只（第五轮：用户要更多，楼顶有了机枪阵地和铁丝网），门洞里 lanes 条道并排挤出来）；只有这一个口子，一个口子能排 queue 只（公寓两个口子各 16 只，北区以前一波排不下、多的扔掉了）；
     // 最后那阵每 1.4 秒 surgeEach 只。女儿墙那边离人 10 米外、视野外的地方几乎没有（东半边就 14 × 16 米），翻墙上来的很少，压力全在门口。
@@ -371,8 +380,19 @@ export function floorSpots(layout, nav, runs, tower, floor) {
  * 清扫航线。从公寓楼顶起飞，先绕着楼顶转（清屋顶、看高层的阳台），边转边降到离地 48 米（一路是中低层的阳台；
  * 公寓西边、北边紧挨着商场，商场屋面 37 米高，不能再低），再绕着楼下转（清街上和商场屋面上冲过来的）；这一圈可以一直转，直到 setLeave(t) 定下离开的时刻，然后沿切线加速爬升飞走。
  * 左舷（舱门机枪那一侧）始终朝着楼。返回 { poseAt(t), duration(), setLeave(t), phaseAt(t), R, center }
+ *
+ * 第十轮（用户：「飞机的旋转不只是在大楼之间，还有低空飞行吧？商场的楼顶也给扫一遍」）——给了 surface / mall（flightPlan 算的）才有：
+ *   贴地飞：降下来以后的高度不再是固定的 low，而是「机身周围 reach 米内最高的东西（楼、屋面上的穹顶 / 天幕）+ gap 米」沿航线取最大再抹平——
+ *     街上方就是离地 16 米的低空（楼下的、低层阳台又近又大），飞到商场屋面、别的楼上方自己拉起来；
+ *   商场屋面那一段（mall：{ x, z, R }，圈心在商场屋面上）：降到低空以后不拐过楼角，沿「绕楼的圆角矩形 ∪ 这个圆」的外包络（皮带绕两个轮子）飞出去，
+ *     绕过那个圆的外侧再切回绕楼的航线——同一个转向，左舷一直朝着包络里面（那一群站的地方），这一段至少在商场屋面上方 gap 米；
+ *   回到绕楼的航线上先是 low（贴着街飞回出去的那一点），再往后是 ground（照样贴地飞，一直转到 setLeave）。
+ *   deck：这栋楼的「楼下」有多高（压在商场上面的北区塔楼：楼下就是商场屋面，34 米）——全程不低于它上方 gap 米。北区四周的街上没有丧尸，
+ *     贴着街飞反而看不见商场屋面上的；它的低空就是贴着商场屋面飞（顺带绕开方庭玻璃天幕：屋脊 45 米，以前固定 48 米是擦着飞过去的）。
+ * 阶段：lift → roof → windows →（mall → low →）ground；times 多了 mall / low / loop。同样的参数算出来的航线一模一样（联机：主机、客户端各算各的）。
  */
-export function siegeFlight(pad, padY, { box = { x0: pad.x - 19, x1: pad.x + 19, z0: pad.z - 37, z1: pad.z + 37 }, off = 24, speed = 7.5, lift = 4.5, out = 9, high = 12, low = 48, descend = 30, leave = 6, cap = SIEGE.sweep.cap, flip = SIEGE.sweep.flip } = {}) {
+export function siegeFlight(pad, padY, { box = { x0: pad.x - 19, x1: pad.x + 19, z0: pad.z - 37, z1: pad.z + 37 }, off = 24, speed = 7.5, lift = 4.5, out = 9, high = 12, low = 48, descend = 30, leave = 6, cap = SIEGE.sweep.cap, flip = SIEGE.sweep.flip,
+  surface = null, gap = 16, reach = 15, ease = 24, mall = null, mallY = 34, minDescend = 20, deck = 0 } = {}) {
   let leaveAt = null, watch = null, watchArgs = null;
   const F = { twin: false }; // 联机两挺机枪：绕楼时隔一阵调个头（flipK），左右舷轮流朝着楼
   const smooth = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
@@ -394,12 +414,64 @@ export function siegeFlight(pad, padY, { box = { x0: pad.x - 19, x1: pad.x + 19,
   };
   // 从离停机位最近的那一点切进航线
   let s0 = 0, best = Infinity; for (let d = 0; d < lap; d += 2) { const q = pathAt(d), e = Math.hypot(q.x - pad.x, q.z - pad.z); if (e < best) { best = e; s0 = d; } }
-  const turn = lap / speed, top = padY + high, bottom = low; // 地面标高 0
+  const turn = lap / speed, top = padY + high; // 地面标高 0
+  // ---- 商场屋面那一段：圆角矩形 ∪ 圆 的外包络上、圆的那一截（两条公切线 + 圆的外侧一段弧）----
+  // 包络的顶点按航线的方向排（凸包是逆时针，航线俯视顺时针，倒过来）：从航线上的最后一点（dOut）离开，绕过圆上的那几点，回到航线上的 dIn。每隔 1 米存一点（位置、切向）
+  const belt = (() => {
+    if (!mall || !(mall.R > 0)) return null;
+    const pts = [];
+    for (let d = 0; d < lap; d += 0.5) { const q = pathAt(d); pts.push({ x: q.x, z: q.z, d }); }
+    const n = Math.max(24, Math.ceil((Math.PI * 2 * mall.R) / 0.5));
+    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; pts.push({ x: mall.x + mall.R * Math.cos(a), z: mall.z + mall.R * Math.sin(a) }); }
+    const hull = convexHull(pts).reverse(), m = hull.length, on = (i) => hull[((i % m) + m) % m];
+    let i0 = -1; for (let i = 0; i < m; i++) if (on(i).d !== undefined && on(i + 1).d === undefined) { i0 = i; break; }
+    if (i0 < 0) return null; // 圆整个在航线里面（或者把航线整个包住了）：没有这一段
+    const line = [on(i0)]; let i = i0 + 1; for (; on(i).d === undefined && i < i0 + m; i++) line.push(on(i));
+    line.push(on(i));
+    const dOut = line[0].d, dIn = line.at(-1).d, cum = [0]; for (let k = 1; k < line.length; k++) cum.push(cum[k - 1] + Math.hypot(line[k].x - line[k - 1].x, line[k].z - line[k - 1].z));
+    const len = cum.at(-1), N = Math.max(2, Math.ceil(len)), ds = len / N, X = [], Z = [], TX = [], TZ = [];
+    for (let k = 0, j = 0; k <= N; k++) { const u = k * ds; while (j < cum.length - 2 && cum[j + 1] < u) j++; const f = (u - cum[j]) / Math.max(1e-9, cum[j + 1] - cum[j]); X.push(line[j].x + (line[j + 1].x - line[j].x) * f); Z.push(line[j].z + (line[j + 1].z - line[j].z) * f); }
+    for (let k = 0; k <= N; k++) { const a = Math.max(0, k - 1), b = Math.min(N, k + 1), l = Math.hypot(X[b] - X[a], Z[b] - Z[a]) || 1; TX.push((X[b] - X[a]) / l); TZ.push((Z[b] - Z[a]) / l); }
+    { const a = pathAt(dOut), b = pathAt(dIn); TX[0] = a.tx; TZ[0] = a.tz; TX[N] = b.tx; TZ[N] = b.tz; } // 两头的朝向接着航线（机头不跳）
+    const at = (u) => { const g = Math.max(0, Math.min(N - 1e-9, u / ds)), k = Math.floor(g), f = g - k, tx = TX[k] + (TX[k + 1] - TX[k]) * f, tz = TZ[k] + (TZ[k + 1] - TZ[k]) * f, l = Math.hypot(tx, tz) || 1; return { x: X[k] + (X[k + 1] - X[k]) * f, z: Z[k] + (Z[k + 1] - Z[k]) * f, tx: tx / l, tz: tz / l }; };
+    return { dOut, dIn, len, at, back: (((dOut - dIn) % lap) + lap) % lap };
+  })();
+  // 航线上的路程 D（起飞后匀速）：先绕楼（从 s0 起），第一次到 dOut（屋顶那一段、再降够 minDescend 秒以后）飞出去走商场那一段（LB 米），回到 dIn 接着绕楼。
+  // 没有商场那一段：一直绕楼，降 descend 秒
+  let L1 = (0.75 * turn + descend) * speed; const LB = belt ? belt.len : 0;
+  if (belt) {
+    // 停机位在楼顶正中时航线上有两处一样近（北区：南北两面）：挑降下来以后最先到 dOut 的那一处（不多绕一圈）
+    const run = (from) => { let l = (((belt.dOut - from) % lap) + lap) % lap; while (l < (0.75 * turn + minDescend) * speed) l += lap; return l; };
+    L1 = run(s0);
+    for (let d = 0; d < lap; d += 2) { const q = pathAt(d); if (Math.hypot(q.x - pad.x, q.z - pad.z) < best + 0.5 && run(d) < L1 - 1) { s0 = d; L1 = run(d); } }
+  }
+  const descendT = L1 / speed - 0.75 * turn, lowLen = belt ? belt.back : 0;
+  const pathD = (D) => (!belt || D <= L1 ? pathAt(s0 + D) : D < L1 + LB ? belt.at(D - L1) : pathAt(belt.dIn + (D - L1 - LB)));
+  // 贴地飞的高度（surface 给了才有）：每 2 米一格，机身周围 reach 米内最高的东西，沿航线前后 ease 米取最大、再前后 ease 米取平均（平均以后仍然不低于这一格自己的值）。
+  // 绕到第二圈以后每一圈都一样（按圈折回表里）
+  const alt = (() => {
+    if (!surface) return null;
+    const step = 2, w = Math.max(1, Math.round(ease / step)), Da = Math.max(0, 0.75 * lap - ease * 3), De = L1 + LB + 2 * lap, n = Math.ceil((De - Da) / step) + 1, raw = new Float32Array(n + 4 * w), mx = new Float32Array(n + 2 * w), out = new Float32Array(n);
+    for (let i = 0; i < raw.length; i++) { const q = pathD(Da + (i - 2 * w) * step); raw[i] = Math.max(deck, surface(q.x, q.z, reach)); }
+    for (let i = 0; i < mx.length; i++) { let v = 0; for (let j = i; j <= i + 2 * w; j++) v = Math.max(v, raw[j]); mx[i] = v; }
+    for (let i = 0; i < n; i++) { let v = 0; for (let j = i; j <= i + 2 * w; j++) v += mx[j]; out[i] = v / (2 * w + 1); }
+    const wrap = L1 + LB + 1.5 * lap;
+    return (D) => { if (D > wrap) D -= Math.ceil((D - wrap) / lap) * lap; const g = Math.max(0, Math.min(n - 1 - 1e-9, (D - Da) / step)), k = Math.floor(g); return out[k] + (out[k + 1] - out[k]) * (g - k) + gap; };
+  })();
+  /** 降下来以后在路程 D 处飞多高（不算起伏） */
+  const lowAt = (D) => {
+    if (!alt) return low;
+    const y = alt(D);
+    return belt ? y + Math.max(0, mallY + gap - y) * smooth((D - L1) / 60) * smooth((L1 + LB - D) / 60) : y; // 商场那一段：至少在商场屋面上方 gap 米（从街上飞过去的那一截也是，不然看不见屋面上的）
+  };
+  const phaseOf = (tau) => { const D = speed * tau; return tau < turn * 0.75 ? 'roof' : D < L1 ? 'windows' : !belt ? 'ground' : D < L1 + LB ? 'mall' : D < L1 + LB + lowLen ? 'low' : 'ground'; };
   const orbitAt = (t) => {
-    const tau = Math.max(0, t - lift), q = pathAt(s0 + speed * tau), k0 = smooth(tau / out);
-    const k = smooth((tau - turn * 0.75) / descend), y = top + (bottom - top) * k + 1.5 * Math.sin(tau * 0.45);
+    const tau = Math.max(0, t - lift), D = speed * tau, q = pathD(D), k0 = smooth(tau / out);
+    const k = smooth((tau - turn * 0.75) / descendT), y = top + (lowAt(D) - top) * k + 1.5 * Math.sin(tau * 0.45);
     return { x: pad.x + (q.x - pad.x) * k0, y, z: pad.z + (q.z - pad.z) * k0, yaw: Math.atan2(q.tx, q.tz), pitch: 0.05, roll: -0.14 * Math.min(1, tau / 3), tx: q.tx, tz: q.tz, tau };
   };
+  // 贴着街飞的时候定下离开：先拔到 low 那么高（前面可能就是商场、别的楼），再照原样爬升飞走
+  const popUp = (y, u) => (alt ? Math.max(0, low - y) * smooth(u / 2.5) : 0);
   const yaw0 = Math.atan2(pathAt(s0).tx, pathAt(s0).tz), near = (a, b) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a));
   /** 调头了几成（0 左舷朝楼、1 右舷朝楼）：起飞 first 秒后每 every 秒换一边，turn 秒转过去 */
   const flipK = (tau) => {
@@ -421,18 +493,35 @@ export function siegeFlight(pad, padY, { box = { x0: pad.x - 19, x1: pad.x + 19,
       return { x: p.x + p.tx * d, y: p.y + 2 * u + 1.8 * u * u, z: p.z + p.tz * d, yaw: p.yaw, pitch: 0.14 * smooth(u / 1.5), roll: -0.1 * (1 - smooth(u / 2)), phase: 'leave' };
     }
     if (t < lift) { const k = smooth(t / lift); return { x: pad.x, y: padY + high * k, z: pad.z, yaw: pad.yaw + (near(pad.yaw, yaw0) - pad.yaw) * smooth((t - 0.8) / (lift - 0.8)), pitch: 0, roll: 0, phase: 'lift' }; }
-    const end = leaveAt ?? cap;
-    if (t <= end) { const p = orbitAt(t), k = flipK(p.tau); return { x: p.x, y: p.y, z: p.z, yaw: p.yaw + Math.PI * k, pitch: p.pitch * Math.cos(Math.PI * k), roll: p.roll * Math.cos(Math.PI * k), flip: k, phase: p.tau < turn * 0.75 ? 'roof' : p.tau < turn * 0.75 + descend ? 'windows' : 'ground' }; }
-    const p = orbitAt(end), u = t - end, d = speed * u + 4 * u * u, k = flipK(p.tau) * (1 - smooth(u / 2)); // 走的时候调回机头朝前
-    return { x: p.x + p.tx * d, y: p.y + 2 * u + 1.8 * u * u, z: p.z + p.tz * d, yaw: p.yaw + Math.PI * k, pitch: 0.14 * smooth(u / 1.5), roll: -0.14 * (1 - smooth(u / 2)), phase: 'leave' };
+    const end = leaveAt ?? capAt();
+    if (t <= end) { const p = orbitAt(t), k = flipK(p.tau); return { x: p.x, y: p.y, z: p.z, yaw: p.yaw + Math.PI * k, pitch: p.pitch * Math.cos(Math.PI * k), roll: p.roll * Math.cos(Math.PI * k), flip: k, phase: phaseOf(p.tau) }; }
+    const p = orbitAt(end), u = t - end, k = flipK(p.tau) * (1 - smooth(u / 2)); // 走的时候调回机头朝前
+    const q = flyOff(p, u);
+    return { x: q.x, y: q.y, z: q.z, yaw: p.yaw + Math.PI * k, pitch: 0.14 * smooth(u / 1.5), roll: -0.14 * (1 - smooth(u / 2)), phase: 'leave' };
   };
-  return { poseAt, center: { x: cx, z: cz }, box, off, lap, padY,
+  // 离开是沿切线直着飞出去的：贴地飞的时候前面可能正对着别的楼（公寓东边 20 米就是 100 米高的 1 号楼）。定下离开的时刻以后往后找（最多多绕 20 秒）
+  // 第一个「照这样飞出去 6 秒、机身周围 reach 米内的东西都在下方 8 米以外」的时刻再走；主机和客户端按同一个时刻算，结果一样
+  const flyOff = (p, u) => { const d = speed * u + 4 * u * u; return { x: p.x + p.tx * d, y: p.y + 2 * u + 1.8 * u * u + popUp(p.y, u), z: p.z + p.tz * d }; };
+  const clearLeave = (t) => {
+    if (!alt) return t;
+    for (let t1 = t; t1 <= t + 20; t1 += 0.25) {
+      const p = orbitAt(t1); let ok = true;
+      for (let u = 0; u <= leave + 1e-9 && ok; u += 0.25) { const q = flyOff(p, u); ok = q.y - surface(q.x, q.z, reach) >= 10; }
+      if (ok) return t1;
+    }
+    return t;
+  };
+  let capT = null; const capAt = () => (capT ??= clearLeave(cap));
+  const tG = lift + L1 / speed;
+  return { poseAt, center: { x: cx, z: cz }, box, off, lap, padY, speed, gap,
+    /** 商场屋面那一段（没有就是 null）：{ x, z, R }；terrain：是不是贴地飞 */
+    mall: belt ? { x: mall.x, z: mall.z, R: mall.R, y: mallY, len: LB } : null, terrain: !!alt,
     /** 联机两挺机枪（调头扫楼）：登机以前定，飞起来以后不改（一改飞机朝向会跳） */
     get twin() { return F.twin; }, set twin(v) { F.twin = !!v; },
     /** 联机：主机定下的离开时刻、观看圈（客户端照着 setLeave / setWatch 一遍，飞得一样） */
     get leaveAt() { return leaveAt; }, get watchArgs() { return watchArgs; },
-    duration: () => (leaveAt ?? cap) + leave,
-    setLeave(t) { if (leaveAt === null) leaveAt = watch ? t : Math.min(cap, t); return leaveAt; },
+    duration: () => (leaveAt ?? capAt()) + leave,
+    setLeave(t) { if (leaveAt === null) leaveAt = watch ? t : clearLeave(Math.min(cap, t)); return leaveAt; },
     /** 炸楼：从 t0 起改飞观看圈（绕 center 半径 R、高 y，转一圈 turn 秒）；climb 秒拉高、out 秒飞到圈上 */
     setWatch(t0, { center, R = 260, y = 135, turn = 110, climb = 4, out = 12 } = {}) {
       if (watch || leaveAt !== null) return false;
@@ -443,7 +532,62 @@ export function siegeFlight(pad, padY, { box = { x0: pad.x - 19, x1: pad.x + 19,
     get watching() { return !!watch; },
     get leaving() { return leaveAt !== null; },
     phaseAt: (t) => poseAt(t).phase,
-    times: { roof: lift, windows: lift + turn * 0.75, ground: lift + turn * 0.75 + descend } };
+    // ground：降到低空的那一刻（有商场那一段的话也是飞出去的那一刻 mall）；low：回到绕楼的航线上；loop：贴着街飞回到飞出去的那一点（往后每圈一样，一圈 lap / speed 秒）
+    times: belt ? { roof: lift, windows: lift + turn * 0.75, ground: tG, mall: tG, low: tG + LB / speed, loop: tG + (LB + lowLen) / speed } : { roof: lift, windows: lift + turn * 0.75, ground: tG } };
+}
+/** 平面点集的凸包（Andrew 单调链），逆时针（x 向右、z 向上看）；点是 { x, z, … }，原样返回 */
+export function convexHull(points) {
+  const p = [...points].sort((a, b) => a.x - b.x || a.z - b.z), cross = (o, a, b) => (a.x - o.x) * (b.z - o.z) - (a.z - o.z) * (b.x - o.x);
+  if (p.length < 3) return p;
+  const lo = []; for (const q of p) { while (lo.length >= 2 && cross(lo.at(-2), lo.at(-1), q) <= 0) lo.pop(); lo.push(q); }
+  const up = []; for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cross(up.at(-2), up.at(-1), q) <= 0) up.pop(); up.push(q); }
+  lo.pop(); up.pop();
+  return lo.concat(up);
+}
+/**
+ * 航线下面有多高（贴地飞用）：返回 (x, z, r) → 这一点周围 r 米内最高的东西的顶（米；什么都没有是 0）。
+ * 算进去的：每栋楼的外轮廓（顶 = 最高那层的层高 / 屋面 + 3 米女儿墙、机房）、屋面上高出来的景观（商场正中的艺术穹顶、方庭玻璃天幕、亭子、连廊雨棚……）。
+ * 只看 layout（不看导航：导航在一局里会加台子、卷帘），主机和客户端算出来一样
+ */
+const surfaceCache = new WeakMap(), ROOF_FEATURE = { pavilion: 5, pergola: 4, 'cinema-open': 9 }; // 屋面上的亭子、花架、露天影院的银幕架大概多高（别的有 rect 的按 3.5 米）
+export function flightSurface(layout) {
+  if (surfaceCache.has(layout)) return surfaceCache.get(layout);
+  const solids = [], add = (poly, top, feature = false) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of poly) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } solids.push({ poly, top, x0, x1, z0, z1, feature }); };
+  for (const b of layout.buildings) {
+    const lv = layout.levels.filter((l) => l.building === b.id); if (!b.outline?.length || !lv.length) continue;
+    add(b.outline, Math.max(...lv.map((l) => l.elev + (l.kind === 'roof' ? 3 : l.height || 4))));
+  }
+  for (const lv of layout.levels) {
+    if (lv.kind !== 'roof') continue;
+    for (const f of lv.features || []) {
+      if (f.type === 'art-dome') { const poly = []; for (let k = 0; k < 24; k++) poly.push([f.cx + f.radius * Math.cos((k / 24) * Math.PI * 2), f.cz + f.radius * Math.sin((k / 24) * Math.PI * 2)]); add(poly, lv.elev + (f.spring || 0) + (f.rise || 0), true); continue; }
+      const r = f.rect; if (!r || ['lawn', 'mirror', 'farm', 'viewdeck', 'planter-bed', 'playground'].includes(f.type)) continue; // 平地上的不算
+      const fr = f.frame || { ox: 0, oz: 0, c: 1, s: 0 };
+      add([[r.x0, r.z0], [r.x1, r.z0], [r.x1, r.z1], [r.x0, r.z1]].map(([x, z]) => toW(fr, x, z)), lv.elev + (f.ridge ?? f.height ?? (f.y ? f.y + 1 : ROOF_FEATURE[f.type] ?? 3.5)), true);
+    }
+  }
+  const segD = (px, pz, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(px - a[0] - dx * t, pz - a[1] - dz * t); };
+  const scan = (x, z, r, only) => {
+    let top = 0;
+    for (const s of solids) {
+      if ((only && !s.feature) || s.top <= top || x < s.x0 - r || x > s.x1 + r || z < s.z0 - r || z > s.z1 + r) continue;
+      let hit = pointInPoly([x, z], s.poly);
+      if (!hit && r > 0) for (let i = 0; i < s.poly.length && !hit; i++) hit = segD(x, z, s.poly[i], s.poly[(i + 1) % s.poly.length]) <= r;
+      if (hit) top = s.top;
+    }
+    return top;
+  };
+  const fn = (x, z, r = 0) => scan(x, z, r, false);
+  /** 只算屋面上高出来的景观（亭子、天幕、穹顶、咖啡座的伞）：这一点周围 r 米内有没有（0 = 露天） */
+  fn.cover = (x, z, r = 0) => scan(x, z, r, true);
+  fn.solids = solids;
+  surfaceCache.set(layout, fn);
+  return fn;
+}
+/** 这一局的航线参数（siegeFlight 的第三个参数）：绕飞的范围、贴地飞要的高度图、商场屋面那一段（tower.sweepMall）。只看 layout 和楼，主机、客户端一样 */
+export function flightPlan(layout, tower) {
+  const mallY = layout.levels.find((l) => l.id === 'P1-RF')?.elev ?? 34;
+  return { box: flightBox(layout, tower), surface: flightSurface(layout), mall: tower.sweepMall || null, mallY, deck: tower.mall ? mallY : 0 };
 }
 
 /** 绕飞要绕开的范围：这栋楼的外轮廓；旁边紧挨着的楼（tower.around，北区 2 号楼离 1 号楼只有 14 米）一起绕 */
@@ -1076,7 +1220,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     releaseBarrierWalls(nav); // 抽关卡、量路程按没有卷帘的地图算（上一局落下的卷帘不算数；主机和客户端抽到的一样）
     const T = pickTower(r(), forceTower), plan = siegePlan(r, layout, nav, runs, T), pad = plan.pad;
     S.plan = plan;
-    const flight = siegeFlight(pad, padY(), { box: flightBox(layout, T) });
+    const flight = siegeFlight(pad, padY(), flightPlan(layout, T));
     const door = rideLocalToWorld(pad, 0, RIDE_SPECS.helicopter.doorOut);
     const objectives = plan.stages.map((st, i) => ({ id: st.id, label: st.label, verb: st.verb, kind: (st.obj || (st.kind === 'tool' ? 'item' : 'relay')) === 'item' ? 'item' : 'relay', site: st.site, locked: i > 0, stageKind: st.kind, tap: tapStage(st), // tap：拿东西、按开关点一下就行（pickup.js）
       model: () => (st.kind === 'card' ? mallModel('card', st, plan) : st.mount ? mountAt(switchy(mallModel(st.kind, st, plan), st.kind), st) : ['crank', 'shutter', 'open', 'pry', 'note', 'gen', 'rescue', 'holdout', 'fuel', 'escort', 'sneak'].includes(st.kind) ? orient(switchy(mallModel(st.kind, st, plan), st.kind), st.site, cameFrom(plan, st)) : st.kind === 'crowbar' ? orient(toolModel('撬棍'), st.site, cameFrom(plan, st)) : null) || orient(st.kind === 'pistol' ? pistolModel() : st.kind === 'locker' ? lockerModel() : st.kind === 'switch' ? switchModel() : st.kind === 'tool' ? toolModel(st.tool) : st.kind === 'gate' ? gateModel(st.type) : flareModel(), st.site, cameFrom(plan, st)) }));
@@ -1084,9 +1228,9 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     const m = { type: 'siege', title: '丧尸围城', objectives, kills: 0, plan, start: { pos: new THREE.Vector3(s0.x, s0.y, s0.z), yaw: Math.atan2(-(plan.stages[0].site.x - s0.x), -(plan.stages[0].site.z - s0.z)) }, // 开局面朝手摇柄（店里另一头）
       extraction: { id: 'heli', label: '直升机', where: T.roofName, floor: T.roof, x: +door.x.toFixed(2), z: +door.z.toFixed(2), radius: 1.7, vehicle: pad, closed: true,
         blocked: '直升机还没到', orbit: { center: flight.center, pad }, flight,
-        ride: { boardRadio: '上机！机枪交给你：屋顶上的、阳台玻璃后面的、楼下冲出来的，全部清掉。它们会朝飞机扔东西，尖叫的伤得最重，先打。', onBoard: startSweep, spawns: sweepTick, targets: () => (S.sweep ? S.sweep.list.filter((z) => z.alive && z.active) : follow ? puppetTargets() : []), keep: () => true,
+        ride: { boardRadio: '上机！机枪交给你：屋顶上的、阳台玻璃后面的、楼下冲出来的，还有商场楼顶上那一群，全部清掉。它们会朝飞机扔东西，尖叫的伤得最重，先打。', onBoard: startSweep, spawns: sweepTick, targets: () => (S.sweep ? S.sweep.list.filter((z) => z.alive && z.active) : follow ? puppetTargets() : []), keep: () => true,
           // HUD 红点、辅助瞄准只给飞机上看得见的；敌人开火 / 尖叫先问 canAttack（楼里、楼梯间里、射界外的打不着飞机）
-          aimTargets: () => (S.sweep ? S.sweep.list.filter((z) => z.alive && z.active && z.exposeOn) : follow ? puppetTargets() : []), canAttack, outroCam: (pose) => (demo.chosen ? null : roofEdge(pose)),
+          aimTargets: () => (S.sweep ? S.sweep.list.filter((z) => z.alive && z.active && z.exposeOn) : follow ? puppetTargets().filter((z) => z.exposeOn) : []), canAttack, outroCam: (pose) => (demo.chosen ? null : roofEdge(pose)),
           // 选了炸楼：机外镜头换到远处、时间拉长，看着楼垮完
           // 炸楼是在飞机上看完的（观看圈）；最后离开那几秒照常切机外镜头（楼都垮了，不用再架在楼顶边上）
           outroTick: (dt) => { if (demo.running) demo.tick(dt); }, outroTitle: () => (demo.chosen ? '<b>大楼已炸毁</b>直升机已离开云澜汇上空' : null),
@@ -1104,7 +1248,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
   const cutLine = (plan, i) => { const st = plan.stages[i], next = plan.stages[i + 1]; return `${({ crank: '手摇柄找到了。', shutter: '卷帘起来了——它们进来了！', crowbar: '撬棍到手。', pry: '撬开了，下二层。', note: '值班表找到了。', card: '门禁卡到手。', gen: `发电机打着了，动静不小——守住 ${MALL.gen.seconds} 秒，等它带起来！`, open: '卷帘开了。', rescue: '卷帘撬开了，里面是个店员，叫小许——他吓坏了，跟紧你。', escort: '到扶梯口了，小许安全了。', sneak: '摸过来了。', fuel: '油桶抬起来了——抬着不能开枪，按 V 放下。', holdout: `开始撬了，${SIEGE.holdout.seconds} 秒——它们从三个方向过来了！` })[st.kind] || ''}${st.kind === 'pistol' ? '手枪到手，跑得比拿刀慢一点。' : st.kind === 'locker' ? '步枪到手——柜子的警报响了，它们全过来了！守住！' : st.kind === 'switch' ? '电来了，电梯能用了——动静不小，它们过来了。' : st.kind === 'tool' ? `${st.tool}到手。` : st.kind === 'gate' ? `${GATES[st.type].name}解决了。` : ''}${next ? next.text + '。' : ''}`; };
   function textNow(c, ride) {
     if (ride?.over) return demo.chosen ? '大楼已炸毁 · 返航' : '清扫完毕 · 返航';
-    if (ride && S.sweep) { const w = S.sweep; return `清扫 · 屋顶 ${w.kill.roof}/${w.total.roof} · 阳台 ${w.kill.window}/${w.total.window} · 楼下 ${w.kill.ground}/${w.total.ground}`; }
+    if (ride && S.sweep) { const w = S.sweep; return `清扫 · 屋顶 ${w.kill.roof}/${w.total.roof} · 阳台 ${w.kill.window}/${w.total.window} · 楼下 ${w.kill.ground}/${w.total.ground}${w.total.mall ? ` · 商场楼顶 ${w.kill.mall}/${w.total.mall}` : ''}`; }
     if (c.allCut) return S.landed ? `登机 · ${tower().roofName}直升机` : S.hold >= 0 ? '守住屋顶，等直升机' : '等直升机';
     // 屏幕上的目标用短句（长句在平板上折成两行，压住罗盘和响动条）；完整的那句无线电里会说
     if (S.climbText) return S.climbText; // 爬楼：这一层还没清干净
@@ -1895,7 +2039,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
 
   // ---- 登机以后：清扫 ----
   const _gunEye = new THREE.Vector3(), _gunEye2 = new THREE.Vector3(), _chest = new THREE.Vector3(), _aim = { yaw: 0, pitch: 0, dist: 0 };
-  const chestOf = (q, out = _chest, k = 1) => out.set(q.x, q.y + 1.15 * k, q.z);
+  const chestOf = (q, out = _chest, k = 1) => out.set(q.x, q.y + 1.15 * k, q.z), _hd = new THREE.Vector3(), headOf = (q, out = _hd, k = 1) => out.set(q.x, q.y + 1.6 * k, q.z);
   const sight = (a, b) => (G.physics.sightAcross ? G.physics.sightAcross(a, b) : G.physics.lineOfSight ? G.physics.lineOfSight(a, b) : true);
   /** 楼顶上的：视线从楼外进来，过女儿墙那一处要高过墙顶（女儿墙只画在画面上，导航里没有） */
   function overParapet(eye, at) {
@@ -1920,22 +2064,26 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
    * 飞机上这一刻从 at 那一点（z 的胸口，或者它扔东西出手的地方）看不看得见、机枪转不转得过去：阳台上的——飞机在阳台外面那一侧；
    * 守点的——还在自己那一层、不在楼梯间里；中间没有墙、楼板挡着（跨楼层查）；在射界里；楼顶上的越得过女儿墙。没有机枪（测试）就从机身中心看、不管射界
    */
-  function exposedAt(at, z) {
+  function exposedAt(at, z, margin = 0.03, ray = true) {
     const b = z && balconyOf(z);
     if (!b && (z?.pouring || (z?.post && (!onAnchor(z) || (z.anchor === tower().roof && inHousing(z.pos.x, z.pos.z)))))) return false; // 还在楼梯间里往外涌的也不算
     // 联机两挺机枪（twin）：哪一挺看得见、转得过去都算
     const g2 = twin && S.flight?.twin ? G.missions?.doorGun2 : null;
-    return exposedFrom(G.missions?.doorGun, _gunEye, at, z, b) || (!!g2 && exposedFrom(g2, _gunEye2, at, z, b));
+    return exposedFrom(G.missions?.doorGun, _gunEye, at, z, b, margin, ray) || (!!g2 && exposedFrom(g2, _gunEye2, at, z, b, margin, ray));
   }
-  function exposedFrom(gun, buf, at, z, b) {
+  /** margin：射界边上让多少弧度；ray = false：只查不用射线的那几样（阳台朝向、射界、女儿墙），每帧查得起 */
+  function exposedFrom(gun, buf, at, z, b, margin = 0.03, ray = true) {
     const eye = gun?.eye ? gun.eye(buf) : G.missions?.vehicleCenter?.();
     if (!eye) return false;
     if (b && (eye.x - b.s.x) * b.s.nx + (eye.z - b.s.z) * b.s.nz <= 0.5) return false;
-    if (gun?.canAim && !gun.canAim(at, eye)) return false;
-    if (z?.anchor === tower().roof && !overParapet(eye, at)) return false;
-    return sight(eye, at);
+    if (gun?.canAim && !gun.canAim(at, eye, margin)) return false;
+    if (roofish(z) && !overParapet(eye, at)) return false;
+    return !ray || sight(eye, at);
   }
-  const exposedNow = (z) => !!z?.alive && !!z.active && exposedAt(chestOf(z.pos, _chest, z.scale || 1), z);
+  /** 楼顶上的（要越过女儿墙才看得见）：守点的看它守哪一层；没有守点的（联机客户端的木偶）看它站在哪 */
+  const roofish = (z) => { if (!z) return false; if (z.anchor) return z.anchor === tower().roof; const b = tb(); return Math.abs(z.pos.y - padY()) < 1.5 && z.pos.x > b.x0 && z.pos.x < b.x1 && z.pos.z > b.z0 && z.pos.z < b.z1; };
+  /** 这一刻看不看得见、打不打得着：胸口、头有一处行就算（女儿墙后面只露个头的照样打得着；以前只看胸口） */
+  const exposedNow = (z) => !!z?.alive && !!z.active && (exposedAt(chestOf(z.pos, _chest, z.scale || 1), z) || exposedAt(headOf(z.pos, _hd, z.scale || 1), z));
   /**
    * 坐飞机时这只能不能打飞机（missions.js 的敌人开火、尖叫者叫之前都问这一句）：清扫的丧尸要飞机上看得见、机枪够得着。
    * how 不给：看缓存（露没露出来）；true：当场算；事件（砸过来的东西带着出手的点 from）：从那一点当场算
@@ -1945,15 +2093,30 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     if (how?.from) return exposedAt(how.from, z);
     return how ? exposedNow(z) : !!z.exposeOn;
   }
-  /** 每帧轮着查几只（一只 every 秒左右查一遍）：连着看得见 on 秒才算露出来、连着看不见 off 秒才算藏起来 */
-  function exposeTick(dt, live) {
-    const X = SIEGE.sweep.expose, sw = S.sweep;
-    if (!live.length) return;
-    for (const z of live) z.expDt = (z.expDt || 0) + dt;
-    const n = Math.min(live.length, Math.ceil(live.length * dt / X.every - 1e-9) || 1);
-    for (let k = 0; k < n; k++) {
-      const z = live[(sw.rr = (sw.rr + 1) % live.length)], raw = exposedNow(z), el = z.expDt; z.expDt = 0;
-      if (raw === z.expRaw) z.expRun = (z.expRun || 0) + el; else { z.expRaw = raw; z.expRun = 0; }
+  /**
+   * 露没露出来（HUD 红点、辅助瞄准、能不能打飞机都看 exposeOn）。每帧每一只：
+   *   不用射线的那几样（射界、女儿墙、阳台朝向、还在不在自己那一层）当帧查——飞机一转过去、它一出射界，不用等轮到它；
+   *   视线（跨楼层射线，贵）每只 every 秒打一遍，刚转进射界的马上打（一帧最多打 live × dt / every 只，轮着来）；
+   *   连着看得见 on 秒才算露出来、连着看不见 off 秒才算藏起来；已经露出来的在射界边上多让 edge 弧度（贴着边不闪）。
+   * 第十轮以前是每只 0.25 秒整个查一遍、露出来要 0.3 秒、藏起来要 0.5 秒、只看胸口：藏到楼后面、转出射界以后红点还挂大半秒
+   */
+  function exposeTick(dt, live, X = SIEGE.sweep.expose) {
+    const sw = S.sweep || (S.exposeRR ||= { rr: 0 }), n = live.length;
+    if (!n) return;
+    let rays = Math.max(2, Math.min(X.rays, Math.ceil(n * dt / X.every - 1e-9))); // 这一帧最多打几条射线（先打胸口，挡着再打头）
+    sw.rr = ((sw.rr || 0) + 1) % n;
+    for (let i = 0; i < n; i++) {
+      const z = live[(sw.rr + i) % n], k = z.scale || 1, m = z.exposeOn ? 0.03 - X.edge : 0.03;
+      const gc = exposedAt(chestOf(z.pos, _chest, k), z, m, false), gh = exposedAt(headOf(z.pos, _hd, k), z, m, false);
+      z.expAge = (z.expAge ?? 1e9) + dt;
+      if (!gc && !gh) { z.expLos = false; z.expAge = 1e9; }
+      else if (z.expAge >= X.every - 1e-6 && rays > 0) {
+        z.expAge = 0; z.expLos = false;
+        if (gc) { rays--; z.expLos = exposedAt(chestOf(z.pos, _chest, k), z, m); }
+        if (!z.expLos && gh) { rays--; z.expLos = exposedAt(headOf(z.pos, _hd, k), z, m); }
+      }
+      const raw = (gc || gh) && !!z.expLos && z.expAge < X.every * 3;
+      if (raw === z.expRaw) z.expRun = (z.expRun || 0) + dt; else { z.expRaw = raw; z.expRun = 0; }
       if (raw && !z.exposeOn && z.expRun >= X.on - 1e-6) z.exposeOn = true;
       else if (!raw && z.exposeOn && z.expRun >= X.off - 1e-6) z.exposeOn = false;
     }
@@ -1962,7 +2125,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
   function spawnPosted(q, group, kind, mix = null) {
     const z = spawn(new THREE.Vector3(q.x, q.y, q.z), { kind, mix, post: q, anchor: q.floor });
     if (!z) return null;
-    Object.assign(z, { sweep: group, offT: 0, houseT: 0, pouring: false, kept: false, exposeOn: false, expRaw: false, expRun: 0, expDt: 0, postQ: q }); // postQ：它守的那个备选点本身（z.post 是拷贝），换点时直接看那一点这一轮的 seen
+    Object.assign(z, { sweep: group, offT: 0, houseT: 0, pouring: false, kept: false, exposeOn: false, expRaw: false, expRun: 0, expAge: 1e9, expLos: false, postQ: q }); // postQ：它守的那个备选点本身（z.post 是拷贝），换点时直接看那一点这一轮的 seen
     if (group === 'roof') { z.side = q.side ?? sideOf(q); if (kind === 'screamer') S.sweep.screamer = true; }
     if (!S.sweep.list.includes(z)) S.sweep.list.push(z);
     return z;
@@ -1974,7 +2137,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     const sw = S.sweep, group = z.sweep, kind = z.kind, roof = !down && z.anchor === tower().roof, anchor = z.anchor, kept = z.kept;
     const i = sw.list.indexOf(z); if (i >= 0) sw.list.splice(i, 1);
     z.sweep = null; disarm(z); z._deactivate();
-    const pool = roof ? sw.roofPool : sw.groundPool.filter((q) => down || q.floor === anchor), taken = sw.list.map((o) => o.post).filter(Boolean);
+    const pool = roof ? sw.roofPool : group === 'mall' ? sw.mallPool : sw.groundPool.filter((q) => down || q.floor === anchor), taken = sw.list.map((o) => o.post).filter(Boolean);
     const free = pool.filter((q) => !taken.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < 1.2));
     const q = free.find((p) => p.seen) || free[Math.floor(rng() * free.length)] || pool[0], o = q && spawnPosted(q, group, kind);
     if (!o && group) sw.total[group]--; // 放不回去了（池子满了）：从总数里去掉，HUD 和「全部清掉了」对得上
@@ -1993,10 +2156,10 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       const h = S.flight.poseAt(Math.max(rideT, S.flight.times.roof) + P.lead); sw.postT = P.every; heliGuns(h, S.flight.twin, sw.frame); sw.foot = { x: h.x, z: h.z };
       sw.rp = { k: 0, pass: (sw.pass = (sw.pass || 0) + 1) };
     }
-    const f = sw.frame, R = sw.rp, nr = sw.roofPool.length, all = nr + sw.groundPool.length;
+    const f = sw.frame, R = sw.rp, nr = sw.roofPool.length, all = nr + sw.spots.length;
     const n = Math.max(1, Math.ceil(all * dt / (P.every * P.spread))), t0 = performance.now();
     for (let c = 0; c < n && R.k < all; c++) {
-      const roof = R.k < nr, q = roof ? sw.roofPool[R.k] : sw.groundPool[R.k - nr]; R.k++;
+      const roof = R.k < nr, q = roof ? sw.roofPool[R.k] : sw.spots[R.k - nr]; R.k++;
       q.seen = seenFrom(f, chestOf(q), roof); q.pass = R.pass;
       if (performance.now() - t0 > P.ms) break;
     }
@@ -2008,7 +2171,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       if (!z.post || z.anchor === roofId) continue;
       const mine = z.postQ?.pooled && z.postQ.pass === R.pass && Math.hypot(z.postQ.x - z.post.x, z.postQ.z - z.post.z) < 1e-6;
       if (mine ? z.postQ.seen : seenFrom(f, chestOf(z.post))) continue;
-      const near = sw.groundPool.filter((q) => q.seen && q.floor === z.anchor && !taken.some((p) => p !== z.post && Math.hypot(p.x - q.x, p.z - q.z) < 1.2))
+      const near = (z.sweep === 'mall' ? sw.mallPool : sw.groundPool).filter((q) => q.seen && q.floor === z.anchor && !taken.some((p) => p !== z.post && Math.hypot(p.x - q.x, p.z - q.z) < 1.2)) // 商场屋面上那一群只在自己那一片挪
         .map((q) => [q, Math.hypot(q.x - z.pos.x, q.z - z.pos.z)]).filter(([, d]) => d < P.groundWalk).sort((a, b) => a[1] - b[1]);
       if (near.length && z.repost(near[0][0])) z.postQ = near[0][0];
     }
@@ -2064,7 +2227,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
    * kept：起飞时守屋顶剩下的（不是新放的）
    */
   function enlist(z, { pouring = false, kept = false } = {}) {
-    Object.assign(z, { sweep: 'roof', offT: 0, houseT: 0, pouring, kept, exposeOn: false, expRaw: false, expRun: 0, expDt: 0, postQ: null, surgeR: undefined });
+    Object.assign(z, { sweep: 'roof', offT: 0, houseT: 0, pouring, kept, exposeOn: false, expRaw: false, expRun: 0, expAge: 1e9, expLos: false, postQ: null, surgeR: undefined });
     if (!pouring && z.guard(z.pos, tower().roof)) { z.side = sideOf(z.pos); surgeOne(z); }
     if (!S.sweep.list.includes(z)) S.sweep.list.push(z);
   }
@@ -2108,7 +2271,10 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     const lapT = (F.times.windows - F.times.roof) / 0.75, frames = (t0, t1, every) => { const l = []; for (let t = t0; t < t1; t += every) l.push(heliGuns(F.poseAt(t), F.twin)); return l; };
     // 看得见几成：每查两帧（两条跨楼层射线，长的一条半毫秒）让一下
     function* share(q, list, roof = false) { let n = 0, k = 0; const at = chestOf(q, new THREE.Vector3()); for (const f of list) { if (seenFrom(f, at, roof)) n++; if (++k % 2 === 0 || k === list.length) yield; } return list.length ? n / list.length : 0; }
-    out.roofFrames = frames(F.times.roof + 1, F.times.windows, 2.5); out.lowFrames = frames(F.times.ground, F.times.ground + lapT, 2.5); out.allFrames = frames(6, F.times.ground + lapT, 5);
+    // 降到低空以后：商场屋面那一段、贴着街飞回来那一段，再绕一圈（没有商场那一段就是绕楼下的第一圈）
+    const tEnd = (F.times.loop ?? F.times.ground) + lapT;
+    // lowFrames：往后一直转的那一圈（高层阳台在这一圈上够不着的，降到低空以后不挡「清完了」）
+    out.roofFrames = frames(F.times.roof + 1, F.times.windows, 2.5); out.lowFrames = frames(tEnd - lapT, tEnd, 2.5); out.allFrames = frames(6, tEnd, 5);
     yield;
     // 屋顶：露天的点（不在楼梯间里），按屋顶那一段航线上看得见几成
     const grid = roofGrid(2.5); yield;
@@ -2131,7 +2297,24 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     }
     for (const q of ground) q.score = yield* share(q, out.allFrames);
     out.groundPool = ground;
-    for (const q of [...out.roofPool, ...ground]) q.pooled = true; // 备选点：repostTick 每一轮给它们打 seen
+    // 商场屋面上那一群的备选点：圈心周围 spread 米内，商场屋面上露天、站得开（不在屋面上的店 / 洗手间里，不在亭子、天幕、穹顶底下——那些只画在画面上，
+    // 射线看得穿、人却看不见），按商场那一段航线上看得见、机枪转得过去几成打分；一成半都不到的不要
+    const mallPts = [], c = F.mall && T.sweepMall, rf = layout.levels.find((l) => l.id === 'P1-RF');
+    if (c && rf) {
+      const y = nav.floors.get('P1-RF')?.y ?? rf.elev, cover = flightSurface(layout).cover, rooms = [...(rf.rooms || []), ...(rf.units || [])].flatMap((r) => r.polys || []);
+      for (let x = c.x - c.spread; x <= c.x + c.spread + 1e-6; x += 2.5) {
+        for (let z = c.z - c.spread; z <= c.z + c.spread + 1e-6; z += 2.5) {
+          if (Math.hypot(x - c.x, z - c.z) > c.spread || cover(x, z, 1.5) > 0 || rooms.some((p) => pointInPoly([x, z], p))) continue;
+          const st = landAt(nav, x, z, y + 1.2);
+          if (st && st.floor === 'P1-RF' && !st.slope && Math.abs(st.y - y) < 0.3 && clear(nav, st)) mallPts.push(Object.assign(new THREE.Vector3(x, st.y, z), { floor: 'P1-RF', where: 'mall', mall: true }));
+        }
+        yield;
+      }
+      out.mallFrames = frames(F.times.mall + 2, F.times.low, 1.5);
+      for (const q of mallPts) q.score = yield* share(q, out.mallFrames);
+    }
+    out.mallPool = spread(mallPts.filter((q) => q.score >= 0.15), W.post.mallPool, (q) => q.score, 3.5, 2.5); // 备选点别太多：换点前每一轮都要给它们打分
+    for (const q of [...out.roofPool, ...ground, ...out.mallPool]) q.pooled = true; // 备选点：repostTick 每一轮给它们打 seen
     S.prepOut = out;
   }
   /** 往下算 ms 毫秒（Infinity：算完）。每一小步最多查两条跨楼层视线、撒一个点，预算守得住 */
@@ -2155,8 +2338,10 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       else if (ok && z.exitRoute) out.push(z);
       else z._deactivate();
     }
-    const sw = { list: [], kill: { roof: 0, window: 0, ground: 0 }, total: { roof: 0, window: 0, ground: W.ground }, made: { ground: 0 }, t: 0, tick: 0, throwT: W.throw.first, offered: false,
-      roofPool: P.roofPool, groundPool: P.groundPool, rr: 0, postT: 0.5, down: false, frame: { eye: new THREE.Vector3(), q: new THREE.Quaternion() }, pour: { left: 0, t: U.first }, screamer: false, foot: null };
+    // 商场屋面上那一群放在哪：看得见得多、分得开的点（一个点都没有——航线没有那一段——就没有这一群）
+    const mallPool = P.mallPool || [], mallAt = spread(mallPool, W.mall + 4, (q) => q.score, 4, 2);
+    const sw = { list: [], kill: { roof: 0, window: 0, ground: 0, mall: 0 }, total: { roof: 0, window: 0, ground: W.ground, mall: mallAt.length ? W.mall : 0 }, made: { ground: 0, mall: 0 }, t: 0, tick: 0, throwT: W.throw.first, offered: false,
+      roofPool: P.roofPool, groundPool: P.groundPool, mallPool, mallAt, mallOn: false, mallT: 0, spots: P.groundPool.concat(mallPool), rr: 0, postT: 0.5, down: false, frame: { eye: new THREE.Vector3(), q: new THREE.Quaternion() }, pour: { left: 0, t: U.first }, screamer: false, foot: null };
     S.sweep = sw;
     for (const z of keep) enlist(z, { kept: true });
     for (const z of out) enlist(z, { pouring: true, kept: true });
@@ -2176,7 +2361,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       const g = balconyModel(); g.position.set(s.x, s.y, s.z); g.rotation.y = Math.atan2(-s.nz, s.nx); root.add(g); // 阳台模型朝 +x 伸出去，转到朝外
       const occ = G.physics?.addOccluder ? balconyBoxes(g).map((q) => G.physics.addOccluder(q, { tag: 'balcony' })) : [];
       const z = spawn(new THREE.Vector3(s.x + s.nx * fr, s.y, s.z + s.nz * fr), { kind: 'walker', fixed: true, yaw: Math.atan2(s.nx, s.nz), passive: true });
-      if (z) { Object.assign(z, { sweep: 'window', exposeOn: false, expRaw: false, expRun: 0, expDt: 0 }); sw.list.push(z); sw.total.window++; }
+      if (z) { Object.assign(z, { sweep: 'window', exposeOn: false, expRaw: false, expRun: 0, expAge: 1e9, expLos: false }); sw.list.push(z); sw.total.window++; }
       const b = { g, z, s, occ, broken: false }; balconies.push(b);
       // 绕楼下转的那一圈上还看不看得见：看不见的（高层、机枪仰不上去）进了那一段就不挡「清完了」
       const at = new THREE.Vector3(s.x + s.nx * fr, s.y + 1.15, s.z + s.nz * fr); let k = 0;
@@ -2196,7 +2381,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     // 出手的地方：阳台里的从胸口扔出来（落下来时飞机上还看得见它的胸口才算砸着——不会躲在顶板、挡板后面砸人）
     const from = b ? chestOf(z.pos, new THREE.Vector3(), z.scale || 1) : new THREE.Vector3(z.pos.x, z.pos.y + 1.7, z.pos.z);
     const to = new THREE.Vector3(at.x + Math.cos(a) * miss, at.y + 1.2 + (hit ? 0 : -2), at.z + Math.sin(a) * miss);
-    const m = new THREE.Mesh(rockGeo, z.sweep === 'ground' ? gobMat : rockMat); m.position.copy(from); root.add(m);
+    const m = new THREE.Mesh(rockGeo, z.sweep === 'ground' || z.sweep === 'mall' ? gobMat : rockMat); m.position.copy(from); root.add(m);
     rocks.push({ m, from, to, t: 0, life: T.flight, hit, by: z });
   }
   function rocksTick(dt) {
@@ -2218,6 +2403,9 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     if (follow) { // 联机客户端：只放炸楼的画面、转头看（什么时候炸、什么时候走照主机，见 flightApply）
       demo.tick(dt); if (S.bombAt >= 0 && rideT >= S.bombAt && !demo.running) { demo.start(); G.hud?.radio?.('炸弹投下！', 2.5); }
       if (S.flight.watching) watchLook(dt);
+      // 红点、辅助瞄准只给这边飞机上看得见的（以前客户端把主机发来的每一只都标上，楼后面的也标）
+      const pup = puppetTargets(); for (const z of pup) if (z.expGen !== z.gen) { z.expGen = z.gen; z.exposeOn = false; z.expRaw = false; z.expRun = 0; z.expAge = 1e9; z.expLos = false; }
+      exposeTick(dt, pup);
       return;
     }
     const sw = S.sweep; if (!sw) return;
@@ -2246,6 +2434,17 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       if (n) G.hud?.radio?.(`屋顶上剩下的 ${n} 只从楼里下来了，在楼下！`, 3.5);
       G.game?.refreshObjective?.();
     }
+    // 商场屋面上那一群：飞到商场屋面那一段前 mallLead 秒冲出来（一下四只，池子满了等屋顶上剩下的收掉、尸体腾出来）；别的都清光了就提前出来——不让人干等着
+    if (sw.made.mall < sw.total.mall) {
+      if (!sw.mallOn && (rideT >= (S.flight.times.mall ?? Infinity) - W.mallLead || (rideT > 12 && sw.made.ground >= W.ground && !sw.pour.left && !sw.list.some((z) => z.alive && z.active)))) {
+        sw.mallOn = true; G.hud?.radio?.('商场楼顶上还有一群——飞过去，扫掉！', 3.5);
+      }
+      if (sw.mallOn && (sw.mallT -= dt) <= 0) {
+        sw.mallT = 0.25;
+        const s = sw.mallAt[sw.made.mall % sw.mallAt.length], kind = sw.made.mall % 3 === 0 ? 'runner' : undefined, mix = { walker: 0.6, runner: 0.3, bloater: 0.1, screamer: 0 };
+        if (spawnPosted(s, 'mall', kind, mix) || (makeRoom() && spawnPosted(s, 'mall', kind, mix))) sw.made.mall++;
+      }
+    }
     // 钻进楼梯、楼里的（离开自己那一层一秒多）、屋顶上的在楼梯间盒子里待了 house 秒（看不见、打不着）：收回来，在同一拨的点上重放（不算打死）
     for (const z of sw.list.filter((q) => q.alive && q.active && q.post)) {
       if (!onAnchor(z)) { if ((z.offT = (z.offT || 0) + dt) > W.post.off) respawnPosted(z); continue; }
@@ -2273,7 +2472,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     // 清完了（该出来的都出来了、一个不剩）：先问要不要炸楼，不炸（或者时间到了）就返航；炸的话拉高飞走，机外镜头看着楼垮。
     // 绕楼下转圈的时候还剩在高层阳台上的（机枪仰不上去、再也打不着）不挡
     const left = live.filter((z) => !(z.sweep === 'window' && rideT >= S.flight.times.ground && !(balconyOf(z)?.low >= W.balcony.low)));
-    if (!S.flight.leaving && sw.made.ground >= W.ground && !sw.pour.left && rideT > 12 && !left.length) {
+    if (!S.flight.leaving && sw.made.ground >= W.ground && sw.made.mall >= sw.total.mall && !sw.pour.left && rideT > 12 && !left.length) {
       if (!sw.offered) {
         // 够不着的那几只（高层阳台）这会儿收掉、从总数里去掉：HUD 和「全部清掉了」对得上（以前清完了 HUD 还挂着「阳台 9/12」）
         if (live.length) { for (const z of live) { if (z.sweep) sw.total[z.sweep]--; z.sweep = null; disarm(z); z._deactivate(); } G.game?.refreshObjective?.(); }

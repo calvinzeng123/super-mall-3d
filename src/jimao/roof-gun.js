@@ -472,7 +472,7 @@ export function createRoofGun(G, { scene, nav, siege, director = null, camera, u
     }
     if (k > 0 && !cur) { k = Math.max(0, k - dt / R.down); const e = lastNear || live[0]; if (e && k > 0) lift(e, k); }
     for (const e of live) e.gun.update(dt, { active: false });
-    const e = ok && !P()?.mounted && !S().pin ? near() : null;
+    const e = ok && !P()?.mounted && !S().pin && !G.perks?.carrying ? near() : null; // [perks] 机枪卸下来端着的时候（perk-carry.js）枪架是空的，不能再架
     if (e) { G.hud?.setPrompt?.(`架起双联重机枪 · ${e.name}`); if (!left && inp?.pressed?.('interact')) mount(e); }
     markSig(ok && onRoofFloor(P()?.pos) ? on : '');
   }

@@ -493,11 +493,11 @@ export function createArsenal(G, { camera, layer = 0, ui = null }) {
     return true;
   }
   function stepReload(dt) {
-    const r = P.reload; r.t += dt;
+    const r = P.reload; r.t += dt * (G.perks?.rate?.('reload', 'pistol') ?? 1); // [perks] 快手换弹：换弹的钟走快（perks.js）
     const k = r.t / r.dur, pose = reloadPose(k, r.empty);
     if (!r.out && k >= 0.16) { r.out = true; G.events?.emit?.('weapon:reload', { phase: 'magout', empty: r.empty }); }
     if (!r.in && pose.magIn) {
-      r.in = true; const take = Math.min(PISTOL.mag - P.ammo, P.reserve); P.ammo += take; P.reserve -= take;
+      r.in = true; const take = Math.min(PISTOL.mag - P.ammo, P.reserve); P.ammo += take; P.reserve -= G.perks?.spend?.('pistol', take) ?? take; // [perks] 弹药无限：备弹不扣
       G.events?.emit?.('weapon:reload', { phase: 'magin', empty: r.empty });
     }
     if (r.empty && !r.bolt && pose.bolt) { r.bolt = true; P.locked = false; G.events?.emit?.('weapon:reload', { phase: 'bolt', empty: true }); }

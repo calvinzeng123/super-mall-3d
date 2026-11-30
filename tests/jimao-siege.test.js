@@ -8,7 +8,7 @@ import { findPath } from '../src/fps/pathfinding.js';
 import { pointInPoly, toW } from '../src/layout/geom.js';
 import { createMapPhysics } from '../src/jimao/physics.js';
 import { stairRuns } from '../src/jimao/stairs.js';
-import { SIEGE, TOWERS, GATES, pickTower, siegePlan, activeGate, liftRule, stairRule, siegeFlight, flightBox, groundSpots, balconySpots, unitSites, lobbySpot, createSiege, gateBlock, balconyModel, balconyBoxes, reachSpot, plateOf, LOOT, lootOf, lootSpots, floorSpots, climbFloors, heliGun } from '../src/jimao/siege.js';
+import { SIEGE, TOWERS, GATES, pickTower, siegePlan, activeGate, liftRule, stairRule, siegeFlight, flightBox, flightPlan, groundSpots, balconySpots, unitSites, lobbySpot, createSiege, gateBlock, balconyModel, balconyBoxes, reachSpot, plateOf, LOOT, lootOf, lootSpots, floorSpots, climbFloors, heliGun } from '../src/jimao/siege.js';
 import { aimAngles, inGunArc, createDoorGun, DOOR_GUN, DOOR_GUN_CSS, impactAt } from '../src/jimao/door-gun.js';
 import { createSupplies, SUPPLY, healChoice, MEDIC_CSS } from '../src/jimao/supplies.js';
 import { createSquad, SQUAD, pickTarget, shotHits, slotOf, SQUAD_CSS } from '../src/jimao/squad.js';
@@ -2288,5 +2288,23 @@ test('商场段从开局走到武器柜：照着路线指引走（真碰撞、�
       if (S.stage === i0) S.stage++; // 护送 / 潜行 / 守发电机这些要等的：直接推进
     }
     assert.deepEqual(stuck, [], `seed ${seed}：卡住要传送的地方`);
+  }
+});
+
+test('第十轮清扫航线：公寓那一局降下来以后贴着街飞、再绕到商场屋面上方那一段（离屋面至少十几米、不擦着楼）；北区贴着商场屋面绕；同样的参数算出来的航线一样', () => {
+  for (const id of ['A', 'T1']) {
+    const T = TOWERS[id], padY = elev(T.roof), plan = flightPlan(L, T), F = siegeFlight(T.pad, padY, plan), G2 = siegeFlight(T.pad, padY, flightPlan(L, T));
+    let lowest = Infinity, mallSeen = 0;
+    for (let t = F.times.ground; t < F.times.ground + 60; t += 0.5) {
+      const p = F.poseAt(t), g = plan.surface(p.x, p.z, 4);
+      assert.ok(p.y - g >= 8, `${id} ${t.toFixed(1)} 秒离脚下的东西只有 ${(p.y - g).toFixed(1)} 米`);
+      lowest = Math.min(lowest, p.y);
+      const q = G2.poseAt(t); assert.ok(Math.abs(q.x - p.x) + Math.abs(q.y - p.y) + Math.abs(q.z - p.z) < 1e-9, '同样的参数同样的航线');
+    }
+    if (id === 'A') {
+      assert.ok(lowest < 40, `公寓贴着街飞：最低 ${lowest.toFixed(1)} 米`);
+      for (let t = F.times.mall; t < F.times.low; t += 0.5) { const p = F.poseAt(t); if (Math.hypot(p.x - T.sweepMall.x, p.z - T.sweepMall.z) < T.sweepMall.R + 25) { mallSeen++; assert.ok(p.y >= plan.mallY + 12, `商场那一段 ${p.y.toFixed(1)} 米`); } }
+      assert.ok(mallSeen >= 10, `飞到商场屋面上方 ${mallSeen} 个采样`);
+    } else assert.ok(lowest >= plan.deck + 12 && lowest < plan.deck + 30, `北区贴着商场屋面：最低 ${lowest.toFixed(1)} 米`);
   }
 });

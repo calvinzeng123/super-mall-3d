@@ -31,6 +31,8 @@ test('换弹时间轴：和原游戏步枪同一个节拍（弹匣离手 / 插�
   }
   // 打空的多一下：按空仓挂机钮，按下去的时刻 = 枪机复进的声音
   const at = keyAt(RELOAD_KEYS.empty, RELOAD_KEYS.boltRelease - 1e-3); assert.equal(at.b, 'press');
+  // 按钮那两个姿势手从下面托上来（不贴在机匣侧面挡镜头）
+  assert.deepEqual(HAND_KEYS.catch.p, [-0.03, -0.06, 0.01]); assert.deepEqual(HAND_KEYS.press.p, [-0.015, -0.06, 0.01]);
 });
 
 test('关键姿势：定位点、手指姿势都有；keyAt 两头夹住、缓动在 0–1', () => {
@@ -141,6 +143,56 @@ test('挂到原游戏步枪上：原来的模型收起来（火光留着、挪�
   assert.ok(!R.root.children.some((c) => c.name === 'rifle-view' || c.name === 'rifle-vendor-hidden'));
   // 没有原游戏的内部状态（anim）就不换
   assert.equal(createRifleView({ root: new THREE.Group() }).attach(fakeM4(), null), false);
+});
+
+test('换弹时枪留在右下：原游戏那一甩（滚 0.8、枪口抬 0.46、抬高 0.1 米，打空再回滚 0.62）每帧原样抵消，只剩 reloadPose 那一点', () => {
+  // 原游戏的数没变（变了这里要跟着改，不然抵消不干净）
+  const nu = vendor.match(/var nu = \{ p: \[([^\]]+)\], r: \[([^\]]+)\] \};/);
+  assert.ok(nu, '原游戏换弹姿势那一行还在');
+  const VR = RIFLE_VIEW.vendorReload, P = RIFLE_VIEW.reloadPose, K = RIFLE_VIEW.reloadRack, hs = RIFLE_VIEW.hipShift;
+  assert.deepEqual(nu[1].split(',').map(Number), [...VR.p]); assert.deepEqual(nu[2].split(',').map(Number), [...VR.r]);
+  assert.equal(+vendor.match(/nu\.r\[0\] \* ct - ([\d.]+) \* De/)[1], -VR.rack[0]);
+  assert.equal(+vendor.match(/nu\.r\[2\] \* ct \+ ([\d.]+) \* De/)[1], VR.rack[2]);
+  assert.match(vendor, /e\.rotation\.set\(xn, \$t, Ht, "YXZ"\)/);
+  // 现在的换弹姿势（调过的数，钉住）：往右 3 厘米、抬 4 厘米、往前 4 厘米；枪口压 0.08、枪身往右倒 0.6——比原来那一甩小得多，枪口不抬
+  assert.deepEqual([...P.p], [0.03, 0.04, -0.04]); assert.deepEqual([...P.r], [-0.08, 0, -0.6]);
+  assert.deepEqual([...K.p], [0, 0, 0]); assert.deepEqual([...K.r], [0, 0, 0]);
+  assert.ok(P.r[0] <= 0 && Math.abs(P.r[2]) < Math.abs(VR.r[2]) && Math.hypot(...P.p) < 0.08);
+  // 照原游戏的写法摆它那个节点：腰射握姿 + 换弹那一甩 × rw（+ 打空的 × kw）
+  const hip = { p: [0.118, -0.122, -0.275], r: [0.034, 0.085, -0.03] };
+  const R = fakeRifle(), view = createRifleView(R); assert.equal(view.attach(fakeM4(), null), true);
+  const scr = (v) => [0.5 + 0.5 * (v.x / -v.z) / (Math.tan(Math.PI * 27 / 180) * 1.6), 0.5 - 0.5 * (v.y / -v.z) / Math.tan(Math.PI * 27 / 180)]; // 屏幕上的位置（0–1，y 从上往下；枪的镜头 54°、16:10）
+  const pose = (rw, kw, ads = 0) => {
+    R.root.rotation.order = 'YXZ';
+    R.root.position.set(hip.p[0] + VR.p[0] * rw, hip.p[1] + VR.p[1] * rw, hip.p[2] + VR.p[2] * rw);
+    R.root.rotation.set(hip.r[0] + VR.r[0] * rw + VR.rack[0] * kw, hip.r[1] + VR.r[1] * rw + VR.rack[1] * kw, hip.r[2] + VR.r[2] * rw + VR.rack[2] * kw);
+    Object.assign(R.anim, { reloadW: rw, rackW: kw, reload: rw > 0 ? { t: 1.9, T: 2.72, empty: kw > 0 } : null });
+    view.update(1 / 60, { ads }); R.root.updateMatrixWorld(true);
+    return view.root.matrixWorld.clone();
+  };
+  const want = (rw, kw) => {
+    const base = new THREE.Matrix4().compose(new THREE.Vector3(hip.p[0] + P.p[0] * rw + K.p[0] * kw, hip.p[1] + P.p[1] * rw + K.p[1] * kw, hip.p[2] + P.p[2] * rw + K.p[2] * kw), new THREE.Quaternion().setFromEuler(new THREE.Euler(...hip.r, 'YXZ')), new THREE.Vector3(1, 1, 1));
+    const own = new THREE.Matrix4().compose(new THREE.Vector3(...hs), new THREE.Quaternion().setFromEuler(new THREE.Euler(P.r[0] * rw + K.r[0] * kw, P.r[1] * rw + K.r[1] * kw, P.r[2] * rw + K.r[2] * kw, 'YXZ')), new THREE.Vector3(1, 1, 1));
+    return base.multiply(own);
+  };
+  for (const [rw, kw] of [[0, 0], [0.3, 0], [1, 0], [1, 0.6], [1, 1], [0.4, 0.4]]) {
+    const got = pose(rw, kw), exp = want(rw, kw);
+    for (let i = 0; i < 16; i++) assert.ok(Math.abs(got.elements[i] - exp.elements[i]) < 1e-9, `rw ${rw} kw ${kw}：第 ${i} 项 ${got.elements[i]} / ${exp.elements[i]}`);
+  }
+  // 不换弹：腰射只有 hipShift，开镜时一点不动（开镜对准线不受影响）
+  pose(0, 0); assert.deepEqual(view.root.position.toArray(), [...hs]); assert.deepEqual(view.root.quaternion.toArray(), [0, 0, 0, 1]);
+  pose(0, 0, 1); assert.ok(view.root.position.length() < 1e-12); assert.deepEqual(view.root.quaternion.toArray(), [0, 0, 0, 1]);
+  // 画面上：换弹时枪口不比平时端着高、也不往左伸进准星那一块；原来那种摆法（不抵消）枪口抬到画面上半截去了
+  const muzzleAt = (rw, kw) => { pose(rw, kw); view.holder.updateMatrixWorld(true); return scr(new THREE.Vector3(...RIFLE_VIEW.muzzle).applyMatrix4(view.holder.matrixWorld)); };
+  const hold = muzzleAt(0, 0);
+  for (const [rw, kw] of [[0.5, 0], [1, 0], [1, 1]]) {
+    const m = muzzleAt(rw, kw);
+    assert.ok(m[1] >= hold[1] - 0.02, `rw ${rw} kw ${kw}：枪口高度 ${m[1].toFixed(3)}，平时 ${hold[1].toFixed(3)}`);
+    assert.ok(m[0] >= hold[0] - 0.06, `rw ${rw} kw ${kw}：枪口左右 ${m[0].toFixed(3)}，平时 ${hold[0].toFixed(3)}`);
+  }
+  { const old = new THREE.Vector3(...RIFLE_VIEW.muzzle).applyMatrix4(view.holder.matrix).applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(hip.p[0] + VR.p[0], hip.p[1] + VR.p[1], hip.p[2] + VR.p[2]), new THREE.Quaternion().setFromEuler(new THREE.Euler(hip.r[0] + VR.r[0], hip.r[1] + VR.r[1], hip.r[2] + VR.r[2], 'YXZ')), new THREE.Vector3(1, 1, 1)));
+    assert.ok(scr(old)[1] < 0.3, `不抵消的话枪口在 ${scr(old)[1].toFixed(3)}`); }
+  view.dispose();
 });
 
 test('原游戏补丁：步枪露出 anim / spec（patches.mjs 里登记了，game.js 里打上了）', async () => {

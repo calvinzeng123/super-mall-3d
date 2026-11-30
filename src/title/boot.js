@@ -14,6 +14,7 @@ import { injectTitleCss } from './title.css.js';
 import { TITLE_FONTS, TITLE_FONT_FAMILIES } from './title-data.js';
 import { TITLE_FALLBACK } from './fallback-data.js';
 import { loadProgress } from '../arcade/progress.js';
+import { runBadge } from '../jimao/perks.js';
 
 /** 进度条上轮换的文案 */
 export const PRELOAD_LINES = Object.freeze(['正在封锁云澜……', '尸群正在逼近商场……', '重机枪就位，弹链上膛……', '直升机正在预热旋翼……']);
@@ -102,6 +103,7 @@ export async function bootTitle({
   const menu = mountMenu(shell, {
     logo, preselect: link.preselect, tier, intro: readIntroPref(storage), win, doc,
     stars: tryDo(() => arcadeStars(loadProgress(storage))) || {},
+    badges: tryDo(() => ({ siege: runBadge(storage) })) || {}, // 丧尸围城通关过：入口后面写第几周目（perks.js）
     onSelect: (entry) => enter(entry),
     onTier: (t) => writeCoverTier(storage, t),
     onIntro: (v) => writeIntroPref(storage, v),
