@@ -5,7 +5,7 @@
 // 电影感调色（第十一轮；所有档位都有，只是一遍全屏着色器里的算术）：
 //   1. 色调曲线：不再用渲染器的 ACES / Neutral（以前低、均衡档是 ACES，精细、极致档开了 HDR 变成 Neutral，同一个场景两种亮度），
 //      统一换成一条带「脚」的胶片曲线（Lottes 2016：对比度 a、肩部 d、白点 hdrMax、中灰 0.18 → midOut）。
-//      ACES 在 0.003 的线性亮度上已经输出 1/255，停电的室内大片暗部会被压成纯黑；这条曲线同一处还有 6/255，暗部的层次留得住。
+//      ACES 在 0.003 的线性亮度上只剩 1/255，停电的室内大片暗部会被压成纯黑；这条曲线（室内 a = 1.45）同一处 2/255，加上 lift 有 3.7–6/255，暗部的层次留得住。
 //   2. 在 sRGB 编码空间里调色：分离色调（暗部偏冷、亮部偏暖）、lift / gamma / gain、绕中点的 S 曲线、整体略去色、暗部更灰。
 //      lift 让黑位停在 3–6/255 的冷灰（胶片的黑，不是显示器的 0），A 把夜里压得更暗、光斑更硬，暗处也不会死黑一片。
 //   3. 三套预设（GRADE_PRESETS，纯数据）：停电的室内、楼顶 / 直升机（室外月光）、零点突围的白天（暖、灰尘、去色的军事片）；
@@ -32,13 +32,13 @@ const fz = Object.freeze, v3 = (r, g, b) => fz([r, g, b]);
  */
 export const GRADE_PRESETS = fz({
   // 停电的商场室内：冷、灰、暗部偏青蓝，手电和应急灯的亮处略暖；暗角重一点，把视线收向手电光斑
-  siegeIn: fz({ exposure: 1, contrast: 1.3, shoulder: 0.97, hdrMax: 10, midOut: 0.19,
-    lift: v3(0.010, 0.014, 0.024), gamma: v3(1, 1, 1.02), gain: v3(1.03, 1, 0.95), shadowTint: v3(-0.012, 0, 0.018), highTint: v3(0.02, 0.008, -0.02),
-    sat: 0.84, shadowSat: 0.55, scurve: 0.22, pivot: 0.38, vignette: 0.32, vigInner: 0.12, grain: 0.045, bloom: 0.9, threshold: 1 }),
+  siegeIn: fz({ exposure: 1, contrast: 1.45, shoulder: 0.97, hdrMax: 8, midOut: 0.165,
+    lift: v3(0.006, 0.010, 0.018), gamma: v3(1, 1, 1.02), gain: v3(1.03, 1, 0.95), shadowTint: v3(-0.014, 0.004, 0.02), highTint: v3(0.035, 0.014, -0.025),
+    sat: 0.92, shadowSat: 0.75, scurve: 0.3, pivot: 0.42, vignette: 0.5, vigInner: 0.05, grain: 0.045, bloom: 0.9, threshold: 1 }),
   // 楼顶 / 直升机：月光下的室外，更冷、黑位更高（夜空不是纯黑），暗角轻一点（要看得到远处的尸群）
-  siegeOut: fz({ exposure: 1.08, contrast: 1.22, shoulder: 0.97, hdrMax: 10, midOut: 0.2,
-    lift: v3(0.012, 0.017, 0.03), gamma: v3(1, 1, 1.02), gain: v3(1, 1, 0.98), shadowTint: v3(-0.015, 0, 0.025), highTint: v3(0.01, 0.005, -0.01),
-    sat: 0.8, shadowSat: 0.5, scurve: 0.18, pivot: 0.4, vignette: 0.24, vigInner: 0.16, grain: 0.04, bloom: 0.8, threshold: 1 }),
+  siegeOut: fz({ exposure: 1.08, contrast: 1.35, shoulder: 0.97, hdrMax: 8, midOut: 0.17,
+    lift: v3(0.008, 0.013, 0.026), gamma: v3(1, 1, 1.02), gain: v3(1, 1, 0.98), shadowTint: v3(-0.015, 0, 0.025), highTint: v3(0.01, 0.005, -0.01),
+    sat: 0.88, shadowSat: 0.7, scurve: 0.24, pivot: 0.42, vignette: 0.38, vigInner: 0.08, grain: 0.04, bloom: 0.8, threshold: 1 }),
   // 零点突围的白天：暖、灰尘感、去色的军事片。黑位抬成暖灰（空气里的尘），暗部略偏橄榄绿，高光偏暖；泛光只留给枪口和爆炸
   zeroDay: fz({ exposure: 1, contrast: 1.22, shoulder: 0.975, hdrMax: 12, midOut: 0.2,
     lift: v3(0.03, 0.026, 0.018), gamma: v3(1, 1, 0.97), gain: v3(1.04, 1, 0.9), shadowTint: v3(-0.004, 0.006, 0.004), highTint: v3(0.022, 0.01, -0.02),

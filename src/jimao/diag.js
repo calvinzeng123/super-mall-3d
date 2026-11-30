@@ -68,7 +68,7 @@ export function createDiag({ app, G, renderer, grade, stick, run, params }) {
       `版本 ${BUILD} · iOS ${ios} · 主屏幕 ${standalone ? '是' : '否'}`,
       `画面 ${innerWidth}×${innerHeight} dpr ${fmt(devicePixelRatio, 2)} 渲染 ${fmt(renderer.getPixelRatio(), 2)} 缓冲 ${buf.x}×${buf.y}`,
       `帧 ${fmt(fpsEma, 0)}fps 间隔 ${fmt(rawMs, 0)}ms 步长 ${fmt(dtMs, 0)}ms 长帧/2s ${longs.length}`,
-      `画质 ${q.tier || '-'}(${q.preset || '-'}) 原游戏 ${vq.name || '-'} 贴图 ${vq.tex || '-'} hdr ${env.hdr ? 1 : 0} 遮蔽 ${env.aoEnabled ? 1 : 0} 柔光 ${env.dayBloom ? 1 : 0} 室内灯 ${q.indoorLights ?? '-'} 后处理 ${env.composer?.constructor?.name || '无'}`,
+      `画质 ${q.tier || '-'}(${q.preset || '-'}) 原游戏 ${vq.name || '-'} 贴图 ${vq.tex || '-'} hdr ${env.hdr ? 1 : 0} 遮蔽 ${env.aoEnabled ? 1 : 0} 柔光 ${env.dayBloom ? 1 : 0} 室内灯 ${q.indoorLights ?? '-'} 后处理 ${env.outerPost ? `调色 泛光${grade.info?.().bloom ?? 0}级 遮蔽${grade.info?.().ao ?? 0}` : env.composer?.constructor?.name || '无'}`,
       `绘制 ${info.render.calls} 次 ${fmt(info.render.triangles / 1e6, 2)}M 三角 程序 ${info.programs?.length ?? '-'} 贴图 ${info.memory.textures} 几何 ${info.memory.geometries}`,
       `上屏 ${route} 跳过 ${grade.misses - misses0} 中心 ${px} 左上 ${px2} GL错误 ${glErr} 着色器错 ${shaderErr} 显存回收 ${lost ? '是' : '否'}`,
       `输入 ${inp.mode || '-'}${inp.touch ? '·触屏' : ''} 移动 ${fmt(m.x)},${fmt(m.y)} 冲刺 ${inp.sprint ? 1 : 0} 开火 ${inp.fire ? 1 : 0} 备用摇杆 ${stick?.held ? '按住' : '-'}/${stick?.used ?? 0}帧`,

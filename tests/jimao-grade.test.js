@@ -44,7 +44,7 @@ test('混合预设：权重全给一套就是那一套，各一半就是中间�
   }
 });
 
-test('色调曲线：中灰落在 midOut、白点落在 1、单调；暗部有脚但不压成纯黑（比 ACES 多留层次）', () => {
+test('色调曲线：中灰落在 midOut、白点落在 1、单调；暗部有脚但加上 lift 不压成纯黑（比 ACES 多留层次）', () => {
   // ACES（three 的拟合，灰色近似）在同样的曝光下 0.003 的线性亮度只剩 1/255
   const rrt = (v) => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081), aces = (x) => rrt(x * 1.12 / 0.6);
   for (const n of Object.keys(GRADE_PRESETS)) {
@@ -52,8 +52,10 @@ test('色调曲线：中灰落在 midOut、白点落在 1、单调；暗部有�
     assert.ok(near(applyCurve(c, 0.18), p.midOut, 1e-9), n);
     assert.ok(near(applyCurve(c, p.hdrMax), 1, 1e-9), n);
     let prev = -1; for (let x = 0; x <= p.hdrMax; x += 0.01) { const y = applyCurve(c, x); assert.ok(y >= prev, `${n} @${x}`); prev = y; }
-    assert.ok(srgb(applyCurve(c, 0.003 * 1.12)) * 255 > 4 * srgb(Math.max(0, aces(0.003))) * 255, n);
-    assert.ok(srgb(applyCurve(c, 0.003 * 1.12)) * 255 > 3, n);
+    // 曲线本身在暗部不比 ACES 压得狠；再加上 lift，0.003 的线性亮度至少还有 3.5/255（ACES 只剩 1/255），黑场不是 0
+    for (const x of [0.003, 0.01, 0.03]) assert.ok(srgb(applyCurve(c, x * 1.12)) >= srgb(Math.max(0, aces(x))), `${n} @${x}`);
+    const enc = srgb(applyCurve(c, 0.003 * 1.12)), lifted = Math.min(...p.lift.map((l, i) => p.gain[i] * enc + l * (1 - enc)));
+    assert.ok(lifted * 255 > 3.5, `${n} ${lifted * 255}`);
   }
 });
 
