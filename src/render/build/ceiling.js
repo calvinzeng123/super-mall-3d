@@ -143,6 +143,8 @@ export function garageCeiling(ctx, b, lv, { batch = null } = {}) {
   const G = GARAGE_BEAM, tone = '#a9adae', y = top - G.depth / 2;
   // 梁和管线单独成一组：只在走进去（第一人称）时显示。俯视看这一层的平面时它们压在车位和车道上面，一团乱。
   const C = batch || new BatchSet(ctx.mats.base); // batch：单元测试传一个记账用的批次进来
+  // 梁：游戏模式里是结构混凝土（structure，materials.js 只在游戏模式里有）；漫游照旧 matte
+  const beam = ctx.mats?.base?.structure ? 'structure' : 'matte';
   // 各条车道的梁各管各的一片：长车道先做，后做的车道（斜着接进来的翼楼车道、叠在上面的共享车道）
   // 的梁和管线不伸进别人已经做过的那一片，不然不同朝向的梁在头顶交叉成一团。
   const aisles = lv.walk.filter((w) => w.kind === 'aisle' && w.rect && Math.max(w.rect.x1 - w.rect.x0, w.rect.z1 - w.rect.z0) >= 6)
@@ -159,14 +161,14 @@ export function garageCeiling(ctx, b, lv, { batch = null } = {}) {
     C.frame(F, () => {
       // 纵梁：车道两侧
       for (const c of [c0, c1]) for (const [t0, t1] of runs(len, G.step, (t) => ok(a0 + t * len, c))) {
-        if ((t1 - t0) * len >= G.min) put('matte', a0 + (t0 + t1) / 2 * len, c, (t1 - t0) * len, G.depth, G.width, tone, y);
+        if ((t1 - t0) * len >= G.min) put(beam, a0 + (t0 + t1) / 2 * len, c, (t1 - t0) * len, G.depth, G.width, tone, y);
       }
       // 横梁：每 8.1 米一道，伸到两侧车位上方
       const n = Math.max(1, Math.round(len / G.bay)), span = c1 - c0 + G.reach * 2;
       for (let i = 0; i <= n; i++) {
         const a = a0 + (i * len) / n;
         for (const [t0, t1] of runs(span, G.step, (t) => ok(a, c0 - G.reach + t * span))) {
-          if ((t1 - t0) * span >= G.min) put('matte', a, c0 - G.reach + (t0 + t1) / 2 * span, G.width * 0.9, G.depth * 0.85, (t1 - t0) * span, tone, top - G.depth * 0.425);
+          if ((t1 - t0) * span >= G.min) put(beam, a, c0 - G.reach + (t0 + t1) / 2 * span, G.width * 0.9, G.depth * 0.85, (t1 - t0) * span, tone, top - G.depth * 0.425);
         }
       }
       // 管线：红色消防主管、灰色风管，挂在梁底下

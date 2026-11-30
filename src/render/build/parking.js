@@ -12,11 +12,16 @@ import { detailFor } from '../pbr.js';
 
 const CAR_COLORS = ['#f2f2f0', '#c9ccd0', '#1f2328', '#6b7178', '#2f5d9e', '#a8262b', '#d8cbb0', '#2f5f4a', '#f2f2f0', '#c9ccd0', '#1f2328'];
 
-/** 合并的小汽车几何（车头朝 +z），车身为白色顶点色以便实例着色 */
-export function carGeometry() {
-  const parts = [];
-  const add = (geo, color, x, y, z) => {
+/**
+ * 合并的小汽车几何（车头朝 +z），车身为白色顶点色以便实例着色。
+ * parts：再带一个 carPart 属性（0 车漆、1 玻璃、2 轮胎、3 车灯），游戏模式的车漆着色器（pbr.js 的 carFinish）按它分开做——
+ * 车舱前后两面（前挡、后挡）也算玻璃。漫游不带，几何和以前一样。
+ */
+export function carGeometry({ parts: withParts = false } = {}) {
+  const parts = [], kinds = [];
+  const add = (geo, color, x, y, z, kind = 0) => {
     geo.translate(x, y, z);
+    kinds.push(kind);
     const c = new THREE.Color(color);
     const n = geo.attributes.position.count;
     const col = new Float32Array(n * 3);
@@ -25,30 +30,34 @@ export function carGeometry() {
     parts.push(geo.index ? geo.toNonIndexed() : geo);
   };
   add(new THREE.BoxGeometry(1.8, 0.62, 4.4), '#ffffff', 0, 0.55, 0);
-  add(new THREE.BoxGeometry(1.62, 0.52, 2.3), '#ffffff', 0, 1.1, -0.25);
-  add(new THREE.BoxGeometry(1.64, 0.4, 2.2), '#26303a', 0, 1.08, -0.25);
+  add(new THREE.BoxGeometry(1.62, 0.52, 2.3), '#ffffff', 0, 1.1, -0.25, 'cabin');
+  add(new THREE.BoxGeometry(1.64, 0.4, 2.2), '#26303a', 0, 1.08, -0.25, 1);
   for (const [x, z] of [[-0.82, 1.35], [0.82, 1.35], [-0.82, -1.35], [0.82, -1.35]]) {
     const w = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 10);
     w.rotateZ(Math.PI / 2);
-    add(w, '#15181b', x, 0.34, z);
+    add(w, '#15181b', x, 0.34, z, 2);
   }
-  add(new THREE.BoxGeometry(1.5, 0.12, 0.04), '#fff6dc', 0, 0.68, 2.21);
-  add(new THREE.BoxGeometry(1.5, 0.1, 0.04), '#c0392b', 0, 0.72, -2.21);
+  add(new THREE.BoxGeometry(1.5, 0.12, 0.04), '#fff6dc', 0, 0.68, 2.21, 3);
+  add(new THREE.BoxGeometry(1.5, 0.1, 0.04), '#c0392b', 0, 0.72, -2.21, 3);
   const g = new THREE.BufferGeometry();
   let count = 0;
   for (const p of parts) count += p.attributes.position.count;
   const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), col = new Float32Array(count * 3);
+  const part = withParts ? new Float32Array(count) : null;
   let o = 0;
-  for (const p of parts) {
+  parts.forEach((p, k) => {
     p.computeVertexNormals();
     pos.set(p.attributes.position.array, o * 3);
     nor.set(p.attributes.normal.array, o * 3);
     col.set(p.attributes.color.array, o * 3);
-    o += p.attributes.position.count;
-  }
+    const n = p.attributes.position.count, kind = kinds[k];
+    if (part) for (let i = 0; i < n; i++) part[o + i] = kind === 'cabin' ? (Math.abs(p.attributes.normal.getZ(i)) > 0.9 ? 1 : 0) : kind;
+    o += n;
+  });
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (part) g.setAttribute('carPart', new THREE.BufferAttribute(part, 1));
   return g;
 }
 
@@ -101,8 +110,10 @@ export function laneClash(lanes, lane, p, clear = 0) {
 }
 
 export function buildParking(ctx) {
-  const carGeo = carGeometry();
-  const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.45 });
+  // 游戏模式：车漆着色器（灰、泥、锈、深色玻璃，见 materials.js 的 carPaint）要分开车漆、玻璃、轮胎、车灯
+  const game = !!ctx.mats?.game && typeof ctx.mats.carPaint === 'function';
+  const carGeo = carGeometry({ parts: game });
+  const carMat = game ? ctx.mats.carPaint() : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.45 });
   ctx.carGeo = carGeo;
   ctx.carMat = carMat;
   for (const lv of ctx.layout.levels.filter((l) => l.kind === 'parking')) {
@@ -202,10 +213,11 @@ export function buildParking(ctx) {
       L.base.add(inst);
     }
 
-    // 柱：混凝土 + 分区色带 + 防撞护角
+    // 柱：混凝土 + 分区色带 + 防撞护角。游戏模式里柱身用 structure（刷了漆的结构混凝土：气孔、模板印；漫游没有这个材质，照旧 matte）
+    const concrete = ctx.mats?.base?.structure ? 'structure' : 'matte';
     for (const col of P.columns) {
       B.frame(col.frame, () => {
-        B.get('matte').box(col.lx, y0 + H / 2, col.lz, 0.6, H, 0.6, '#cfd3d7');
+        B.get(concrete).box(col.lx, y0 + H / 2, col.lz, 0.6, H, 0.6, '#cfd3d7');
         B.get('satin').box(col.lx, y0 + 1.4, col.lz, 0.62, 0.6, 0.62, band);
         for (let k = 0; k < 4; k++) B.get('matte').box(col.lx, y0 + 0.12 + k * 0.22, col.lz, 0.63, 0.1, 0.63, k % 2 ? '#1d2023' : '#e7b416');
       });
@@ -226,7 +238,7 @@ export function buildParking(ctx) {
       for (const [rad, a] of ring) {
         const x = r.x + Math.cos((a * Math.PI) / 180) * rad, z = r.z + Math.sin((a * Math.PI) / 180) * rad;
         if (lv.voids.some((v) => pointInPolyLocal([x, z], v.poly))) continue;
-        B.get('matte').cyl(x, y0, z, 0.38, H, '#cfd3d7', 16);
+        B.get(concrete).cyl(x, y0, z, 0.38, H, '#cfd3d7', 16);
         B.get('satin').cyl(x, y0 + 1.1, z, 0.4, 0.6, band, 16);
         for (let k = 0; k < 4; k++) B.get('matte').cyl(x, y0 + 0.02 + k * 0.22, z, 0.41, 0.1, k % 2 ? '#1d2023' : '#e7b416', 16);
       }

@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MEM } from '../render/device.js';
+import { detailFor, worldWear, detailSurfaces } from '../render/pbr.js';
 
 /** 楼梯：关卡大件摆在第一跑梯段往上 0.7 米处（siege.js 的 plan.gates[].model），本地 +z 朝上楼方向，梯段从 z = -0.7 开始。
  * 塔楼的防烟楼梯坡度都在 0.57–0.61 之间，梯段宽 1.3（北区）/ 1.6（公寓）米。 */
@@ -208,6 +209,10 @@ export function propMats() {
     gloss: std({ roughness: 0.22, metalness: 0.15 }),
     decal: std({ roughness: 0.95, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   });
+  // 图集里的漆面 / 金属纹只有 256 像素一小块，拉到一辆车、一台发电机上是糊的：再按世界坐标叠一层细节和停电污垢
+  // （巡逻车下半截溅泥、车顶落灰，发电机墙根那一圈脏）。亮面（玻璃、塑料）只叠污垢。surfaces 是游戏模式的材质库给的（漫游里没有这些物件）
+  const S = detailSurfaces();
+  if (S) { detailFor(PM.paint, S, 'propPaint'); detailFor(PM.metal, S, 'propMetal'); worldWear(PM.gloss, { puddle: 0 }); }
   PM.ledRed ||= new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false });
   PM.ledGreen ||= new THREE.MeshBasicMaterial({ color: 0x4dff7a, toneMapped: false });
   PM.ledAmber ||= new THREE.MeshBasicMaterial({ color: 0xffb030, toneMapped: false });

@@ -1,7 +1,7 @@
 // 共享材质库。室内材质在夜间按自身颜色自发光（模拟室内照明），室外材质不发光。
 import * as THREE from 'three';
 import { floorTexture, stepTexture, chevronTexture } from './textures.js';
-import { FLOOR_SURFACES, pbrOptions, metricFloor, detailFor, worldWear, uvDetail, setWorldGrime } from './pbr.js';
+import { FLOOR_SURFACES, pbrOptions, metricFloor, detailFor, worldWear, uvDetail, setWorldGrime, setWorldWear, setDetailGame, carFinish, GAME_WEAR } from './pbr.js';
 import { createFacadeMaterials } from './facade-materials.js';
 import { MEM } from './device.js';
 
@@ -112,10 +112,25 @@ function shadowTextures() {
   return blob && edge && pool && spill ? { blob, edge, pool, spill } : null;
 }
 
+/**
+ * 游戏模式里各种楼面积多少水（pbr.js 的 PUDDLE，停电时才有）：地毯、草地不积水（只落灰），木地板半份，其余整份。
+ * 没列的种类按 1。纯数据（测试直接看）。
+ */
+export const FLOOR_PUDDLE = Object.freeze({ 'carpet-linen': 0, 'carpet-ocean': 0, 'carpet-sage': 0, 'carpet-clay': 0, 'carpet-flax': 0, grass: 0, rubber: 0.4,
+  'wood-warm': 0.5, 'deck-garden': 0.5 });
+
 export class MaterialLib {
-  /** depthCues：要不要准备贴地假阴影的材质（完整园区和小游戏要；FPS 不要，画面保持原样）。 */
-  constructor(surfaces = {}, { depthCues = false } = {}) {
+  /**
+   * depthCues：要不要准备贴地假阴影的材质（完整园区和小游戏要；FPS 不要，画面保持原样）。
+   * game：游戏模式（零点突围、丧尸围城）。打开以后墙、地面的细节换游戏版（积水、返潮、烟熏……见 pbr.js 的 setDetailGame），
+   * 半亮的漆面、室内金属也叠细节，车库的柱子和梁是结构混凝土、停着的车有灰有泥；漫游不开，画面和以前一样。
+   */
+  constructor(surfaces = {}, { depthCues = false, game = false } = {}) {
     this.surfaces = surfaces;
+    this.game = !!game;
+    // 先定游戏模式再建材质：下面的 detailFor / worldWear 按它选变体。一页只进一个模式；测试里新建一个材质库就复位
+    setDetailGame(this.game, surfaces);
+    setWorldWear(this.game ? GAME_WEAR : 0);
     this.night = 0;
     this.power = 1; // 供电：见 setPower()
     this.nightHooks = [];
@@ -153,6 +168,13 @@ export class MaterialLib {
     detailFor(this.base.ext, surfaces, 'ext');
     // 车库车道的地坪漆：半亮的漆面，底下透出混凝土的深浅
     this.base.floorPaint = detailFor(interior({ roughness: 0.62, metalness: 0 }, 0.3), surfaces, 'floorPaint');
+    if (this.game) {
+      // 游戏模式：柜台、商亭、色带（satin）和室内金属不再是一块纯色；车库的柱子、梁换结构混凝土（parking.js / ceiling.js 认 base.structure）
+      detailFor(this.base.satin, surfaces, 'satinGame');
+      detailFor(this.base.metal, surfaces, 'metalGame');
+      this.base.structure = detailFor(interior({ roughness: 0.86, metalness: 0 }), surfaces, 'structure');
+      this.base.structure.name = 'structure concrete';
+    }
     const shadows = depthCues ? shadowTextures() : null;
     if (shadows) for (const [key, map] of [['aoBlob', shadows.blob], ['aoEdge', shadows.edge]]) {
       // 贴花：只有透明度起作用；略微抬离地面并加深度偏移，不和地面打架；不写深度
@@ -223,6 +245,12 @@ export class MaterialLib {
     this.steps = { up: this.makeStep(), down: this.makeStep() };
     this.chevron = chevronTexture();
     this.flows = {};
+  }
+
+  /** 游戏模式的车漆（parking.js 停着的车）：灰、泥、锈、深色玻璃（pbr.js 的 carFinish）。只建一份，漫游没有这个方法的效果（parking.js 只在游戏模式里调） */
+  carPaint() {
+    if (!this.game) return null;
+    return (this._carPaint ||= carFinish(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.45, name: 'car paint (game)' })));
   }
 
   onNight(fn) {
@@ -303,7 +331,7 @@ export class MaterialLib {
         roughness: def.roughness ?? Math.min(1, roughness + 0.2), metalness: 0,
         emissiveMap: colorAsset.maps.color, emissive: 0x000000,
       }), asset, colorAsset);
-      worldWear(m); // 停电时地面落灰、发暗（平时不多取样）
+      worldWear(m, { puddle: FLOOR_PUDDLE[kind] ?? 1 }); // 停电时地面落灰、发暗、积水（平时不多取样）
       m.name = `${kind} · ${asset.id} · CC0`;
       m.userData = { surface: asset.id, pattern: colorAsset.id, finish: kind, outdoor: !!outdoor };
       this.onNight((t) => m.emissive.copy(WARM).multiplyScalar(t * (def.glow ?? (outdoor ? .055 : .32))));
