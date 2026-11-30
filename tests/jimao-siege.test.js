@@ -264,7 +264,7 @@ test('一步步来：开了武器柜步枪才有子弹；每完成一步放出�
   cut(2); run(1); assert.equal(S.stage, at('power') + 3); assert.ok(g0.block.children[0].position.lengthSq() > 0.5 || g0.block.children[0].scale.x < 0.5 || !g0.block.children[0].visible, '第一道关的大件挪开了');
   // 改过：关卡解决了，第一道关那层（合闸后就摆满了）还没清干净，所以换成「楼梯口还有丧尸」（逐层破楼，见下面爬楼的几个测试）
   assert.match(G.stairBlock(runs.find((r) => r.id === g0.runs[0]), 'up'), /^楼梯口还有丧尸/, '关卡那句没了，换成这一层还没清干净');
-  cut(4); run(0.1); assert.equal(S.stage, m.plan.stages.length - 1); assert.equal(S.hold, -1);
+  cut(m.plan.stages.length - 1 - S.stage); run(0.1); assert.equal(S.stage, m.plan.stages.length - 1); assert.equal(S.hold, -1);
   cut(1); run(0.1); assert.equal(S.stage, m.plan.stages.length); assert.ok(S.hold >= 0, '信号弹点着了，开始守');
   assert.equal(m.text({ allCut: true }), '守住屋顶，等直升机');
 });

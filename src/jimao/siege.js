@@ -928,6 +928,8 @@ export const SIEGE_CSS = DEFENSE_CSS + DEMOLISH_CSS + `
 export const stairLanding = (f) => { const s = String(f); return s.startsWith(`${GARAGE.stair}-`) && !s.includes('-B2-'); };
 /** 那部楼梯在别的楼层上的门口（二到六层的楼梯口：人上下楼时从那儿经过，那一层别处去不了） */
 const stairDoor = (nav, f, x, z, near = 6) => !!nav.links.find((l) => l.id === GARAGE.stair)?.stops?.some((s) => s.floor === f && Math.hypot(s.x - x, s.z - z) < near);
+/** 做完了还要守一阵的几步：下一步的话等守完再说 */
+const HOLDS = new Set(['holdout', 'antenna']);
 /** 做完这一步就记安全点的几种（安全点那儿的补给记安全点时才摆，开局不摆） */
 const saves = (k) => k === 'switch' || k === 'gate' || k === 'patrol' || k === 'antenna'; // 天线守完那一刻才记（antennaTick），其余做完就记
 export const LOOT = Object.freeze({
@@ -1302,7 +1304,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
     S.prep = null; S.prepOut = null;
     return m;
   }
-  const cutLine = (plan, i) => { const st = plan.stages[i], next = plan.stages[i + 1]; return `${({ crank: '手摇柄找到了。', shutter: '卷帘起来了——它们进来了！', crowbar: '撬棍到手。', pry: '撬开了，下二层。', note: '值班表找到了。', card: '门禁卡到手。', gen: `发电机打着了，动静不小——守住 ${MALL.gen.seconds} 秒，等它带起来！`, open: '卷帘开了。', rescue: '卷帘撬开了，里面是个店员，叫小许——他吓坏了，跟紧你。', escort: '到扶梯口了，小许安全了。', sneak: '摸过来了。', fuel: '油桶抬起来了——抬着不能开枪，按 V 放下。', holdout: `开始撬了，${SIEGE.holdout.seconds} 秒——它们从三个方向过来了！`, patrol: '后备箱里是一把 S12 霰弹枪，还有一盒霰弹——车的警报响了！整个车库都听见了，守住！', antenna: `发电机打着了，天线在转——守住 ${MALLROOF.hold.seconds} 秒！听，天窗那边……`, breach: `${BREACH.kinds[plan.breaches?.find((b) => b.id === st.breach)?.kind]?.short || '门'}轰开了！` })[st.kind] || ''}${st.kind === 'pistol' ? '手枪到手，跑得比拿刀慢一点。' : st.kind === 'locker' ? '步枪到手——柜子的警报响了，它们全过来了！守住！' : st.kind === 'switch' ? '电来了，电梯能用了——动静不小，它们过来了。' : st.kind === 'tool' ? `${st.tool}到手。` : st.kind === 'gate' ? `${GATES[st.type].name}解决了。` : ''}${next ? next.text + '。' : ''}`; };
+  const cutLine = (plan, i) => { const st = plan.stages[i], next = plan.stages[i + 1]; return `${({ crank: '手摇柄找到了。', shutter: '卷帘起来了——它们进来了！', crowbar: '撬棍到手。', pry: '撬开了，下二层。', note: '值班表找到了。', card: '门禁卡到手。', gen: `发电机打着了，动静不小——守住 ${MALL.gen.seconds} 秒，等它带起来！`, open: '卷帘开了。', rescue: '卷帘撬开了，里面是个店员，叫小许——他吓坏了，跟紧你。', escort: '到扶梯口了，小许安全了。', sneak: '摸过来了。', fuel: '油桶抬起来了——抬着不能开枪，按 V 放下。', holdout: `开始撬了，${SIEGE.holdout.seconds} 秒——它们从三个方向过来了！`, patrol: '后备箱里是一把 S12 霰弹枪，还有一盒霰弹——车的警报响了！整个车库都听见了，守住！', antenna: `发电机打着了，天线在转——守住 ${MALLROOF.hold.seconds} 秒！听，天窗那边……`, breach: `${BREACH.kinds[plan.breaches?.find((b) => b.id === st.breach)?.kind]?.short || '门'}轰开了！` })[st.kind] || ''}${st.kind === 'pistol' ? '手枪到手，跑得比拿刀慢一点。' : st.kind === 'locker' ? '步枪到手——柜子的警报响了，它们全过来了！守住！' : st.kind === 'switch' ? '电来了，电梯能用了——动静不小，它们过来了。' : st.kind === 'tool' ? `${st.tool}到手。` : st.kind === 'gate' ? `${GATES[st.type].name}解决了。` : ''}${next && !HOLDS.has(st.kind) ? next.text + '。' : ''}`; }; // 要守一阵的（一层守点、楼顶天线）守完那一刻才说下一步
   function textNow(c, ride) {
     if (ride?.over) return demo.chosen ? '大楼已炸毁 · 返航' : '清扫完毕 · 返航';
     if (ride && S.sweep) { const w = S.sweep; return `清扫 · 屋顶 ${w.kill.roof}/${w.total.roof} · 阳台 ${w.kill.window}/${w.total.window} · 楼下 ${w.kill.ground}/${w.total.ground}${w.total.mall ? ` · 商场楼顶 ${w.kill.mall}/${w.total.mall}` : ''}`; }
@@ -2832,7 +2834,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       S.holdSpawn = SIEGE.holdout.every; const dirs = S.holdDirs?.length ? S.holdDirs : null, at = dirs ? dirs[S.holdK++ % dirs.length] : hidden(14, 26);
       if (at) { for (let k = 0; k < SIEGE.holdout.each; k++) spawn(new THREE.Vector3(at.x + (k % 2) * 0.8, at.y, at.z + (k >> 1) * 0.8), { kind: k % 2 ? 'walker' : 'runner', hunt: true, state: 'alert' }); say(['左边来了！', '正面来了！', '右边来了！'][(S.holdK - 1) % 3] || '又来了！', 1.6); }
     }
-    if (S.holdT <= 0) { S.holdT = 0; clockEl?.classList.add('off'); G.hud?.radio?.('卷帘撬开了！后面是楼梯间，上能到楼顶，下能到地下车库。', 4); G.game?.refreshObjective?.(); }
+    if (S.holdT <= 0) { S.holdT = 0; clockEl?.classList.add('off'); { const nx = S.plan.stages[S.plan.stageOf('holdout') + 1]; G.hud?.radio?.(`卷帘撬开了！后面是楼梯间，上能到楼顶，下能到地下车库。${nx ? nx.text + '。' : ''}`, 6); } G.game?.refreshObjective?.(); }
   }
   /** 车库：巡逻车的警灯一直闪（人在 bar.lamp 米内借一盏灯池里的灯，红蓝交替照着四周）；开了后备箱警报响 alarm.seconds 秒，隔几秒从看不见的地方来几只 */
   function garageTick(dt) {
@@ -2886,7 +2888,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
       }
       if (made && (S.antSay = (S.antSay || 0) + 1) % 2 === 1) say('天窗那边爬上来了！', 1.8);
     }
-    if (S.antT <= 0) { S.antT = 0; clockEl?.classList.add('off'); G.hud?.radio?.(`天线转过去了，信号发出去了——直升机能找到${tower().name}楼顶的信号弹了。`, 4.5); checkpoint(i); G.game?.refreshObjective?.(); }
+    if (S.antT <= 0) { S.antT = 0; clockEl?.classList.add('off'); { const nx = P.stages[i + 1]; G.hud?.radio?.(`天线转过去了，信号发出去了——直升机能找到${tower().name}楼顶的信号弹了。${nx ? nx.text + '。' : ''}`, 6); } checkpoint(i); G.game?.refreshObjective?.(); }
   }
   /** center 周围 lo–hi 米、人看不见的一点（同一层、站得住）；都看得见就取第一处 */
   function hiddenNear(c, lo, hi) {
