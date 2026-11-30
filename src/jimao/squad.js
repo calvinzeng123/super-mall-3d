@@ -19,7 +19,7 @@ const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI)
  * crouch：蹲下时髋往下压多少米、腿怎么折（大腿往前、小腿往后，弧度）；act：一下子的动作多长（秒）——挥刀、扔手雷、榴弹出膛
  */
 export const HELD = Object.freeze({
-  rifle: Object.freeze({ arms: ['rifle'], gun: 'rifle' }), smg: Object.freeze({ arms: ['rifle'], gun: 'smg' }), launcher: Object.freeze({ arms: ['rifle'], gun: 'launcher' }),
+  rifle: Object.freeze({ arms: ['rifle'], gun: 'rifle' }), smg: Object.freeze({ arms: ['rifle'], gun: 'smg' }), launcher: Object.freeze({ arms: ['rifle'], gun: 'launcher' }), shotgun: Object.freeze({ arms: ['rifle'], gun: 'shotgun' }),
   pistol: Object.freeze({ arms: ['pistol'], gun: 'pistol' }), knife: Object.freeze({ arms: ['knifeL', 'knifeR'], gun: 'knife' }), axe: Object.freeze({ arms: ['knifeL', 'axeR'], gun: 'axe' }),
   none: Object.freeze({ arms: ['none'], gun: null }),
 });

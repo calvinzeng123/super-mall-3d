@@ -19,7 +19,7 @@ export const CHARS = Object.freeze(['lead', 'zhe', 'lin', 'xu']);
 export const KIND_CODES = Object.freeze(['walker', 'runner', 'bloater', 'screamer', 'lunger', 'spitter', 'brute']);
 export const ZS_CODES = Object.freeze(['idle', 'chase', 'attack', 'scream', 'crouch', 'leap', 'pin']);
 export const PART_CODES = Object.freeze(['body', 'weak']);
-export const WEAPON_CODES = Object.freeze(['knife', 'pistol', 'rifle', 'smg', 'launcher', 'axe']);
+export const WEAPON_CODES = Object.freeze(['knife', 'pistol', 'rifle', 'smg', 'launcher', 'axe', 'shotgun']); // 新武器只往后加：编号在线上是数字，中间插一个老版本就认错了
 /** 投掷物（手雷、燃烧瓶、诱饵弹、榴弹枪的榴弹）：联机事件里的编号 */
 export const THROW_CODES = Object.freeze(['frag', 'fire', 'lure', 'shell']);
 /** 一下子的动作（事件）：扔东西 / 榴弹出膛、挥刀 */

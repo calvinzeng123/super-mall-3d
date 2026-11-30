@@ -1,6 +1,6 @@
 // 拿东西点一下就行：明明只是「捡起来」「按个开关」「刷个卡」的目标，以前也要按住交互键等 2.4 秒的进度圈，不合常理。
 // 现在分两种：
-//   点一下（tap）：手摇柄、撬棍、手枪、值班表、门禁卡、油桶、工具（保险丝、灭火器、门禁卡、撬棍）、按开卷帘、开武器柜、合闸、点信号弹、刷卡开门、
+//   点一下（tap）：手摇柄、撬棍、手枪、值班表、门禁卡、油桶、工具（保险丝、灭火器、门禁卡、撬棍）、按开卷帘、开武器柜、合闸、点信号弹、刷卡开门、开巡逻车的后备箱、
 //                  零点突围的证物箱 / 货款箱 / 情报箱——按下那一下就完成（vendor 补丁：o.tap 用 pressed 代替 down），提示写「按 E」、不画进度圈；
 //   按住（hold）：真要花时间的——摇卷帘、撬卷帘 / 扶梯口 / 后门、给发电机加油启动、清杂物、换保险丝、灭火、切中继、拆炸弹。
 // 点一下拿到手的小件有个短动作：东西从桌上飞到镜头前缩没（PICKUP.fly 秒），枪往下一沉再抬起来，一声轻响，准星下面一行「拿到 · 撬棍」。
@@ -12,7 +12,7 @@ import * as THREE from 'three';
  * fly 秒内飞完，dip：枪往下沉多少（0–1）、多久，toast：「拿到 · …」显示几秒
  */
 export const PICKUP = Object.freeze({
-  stages: Object.freeze(['crank', 'crowbar', 'pistol', 'note', 'card', 'fuel', 'tool', 'open', 'locker', 'switch', 'flare']),
+  stages: Object.freeze(['crank', 'crowbar', 'pistol', 'note', 'card', 'fuel', 'tool', 'open', 'locker', 'switch', 'flare', 'patrol']),
   gates: Object.freeze(['lock']),
   missions: Object.freeze(['item']),
   flyKinds: Object.freeze(['crank', 'crowbar', 'pistol', 'note', 'tool', 'item']),

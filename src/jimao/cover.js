@@ -54,8 +54,9 @@ export const ABOUT_COPY = Object.freeze([
   '步枪是 nisu 的「M4A1 Assault Rifle」（OpenGameArt，<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>），去掉了几个外加的配件、压缩了贴图；握枪的手臂也是上面冲锋枪模型里那双，换弹、切枪的动作是我们按原游戏的节拍重新摆的。',
 ]);
 
-/** 操作说明里补一段（原游戏的说明里没有电梯） */
-export const LIFT_HELP = '<h3>电梯</h3><p class="panel-note">走到任何一部电梯门口，电脑按住 <kbd>Z</kbd> 上楼、<kbd>X</kbd> 下楼，手机按住屏幕下方的 ▲ ▼；松手就在那一层停。坐电梯时不会被打中，敌人也不会坐电梯。</p>';
+/** 操作说明里补两段（原游戏的说明里没有换枪的数字键、没有电梯） */
+export const LIFT_HELP = '<h3>换枪</h3><p class="panel-note">电脑：<kbd>1</kbd> 步枪、<kbd>2</kbd> 手枪、<kbd>3</kbd> 刀 / 消防斧、<kbd>4</kbd> 冲锋枪、<kbd>5</kbd> 榴弹枪、<kbd>6</kbd> 霰弹枪（设置里能改），<kbd>Q</kbd> 换回上一把；手机点换枪键轮着换。丧尸围城里的枪一路捡到才有：霰弹枪在地下车库那辆巡逻车的后备箱里，贴近了打最狠，还能轰开木板、铁链锁着的门。</p>'
+  + '<h3>电梯</h3><p class="panel-note">走到任何一部电梯门口，电脑按住 <kbd>Z</kbd> 上楼、<kbd>X</kbd> 下楼，手机按住屏幕下方的 ▲ ▼；松手就在那一层停。坐电梯时不会被打中，敌人也不会坐电梯。</p>';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 

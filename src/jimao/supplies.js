@@ -18,10 +18,11 @@ export const SUPPLY = Object.freeze({
   smg: Object.freeze({ name: '冲锋枪', color: 0xffffff }),
   launcher: Object.freeze({ name: '榴弹枪', color: 0xffc04a }),
   shell: Object.freeze({ name: '榴弹', give: 2, color: 0xffc04a }),
+  buck: Object.freeze({ name: '霰弹', give: 6, color: 0xff6a4a }),
   axe: Object.freeze({ name: '消防斧', color: 0xff7a4a }),
   light: 40, pickR: 1.3, restoreHp: 60,
 });
-export const SUPPLY_KINDS = Object.freeze(['medkit', 'pills', 'frag', 'fire', 'lure', 'ammo', 'smg', 'launcher', 'shell', 'axe']);
+export const SUPPLY_KINDS = Object.freeze(['medkit', 'pills', 'frag', 'fire', 'lure', 'ammo', 'smg', 'launcher', 'shell', 'axe', 'buck']);
 
 /** 这一下该用哪样：hp / max 是现在和满的血量，inv = { medkit, pills }。纯函数；不用治（或没东西）返回 null */
 export function healChoice(hp, max, inv, S = SUPPLY) {
@@ -68,6 +69,9 @@ function models() {
     lure: () => group(cyl(0.045, 0.13, dark, 0, 0.065, 0), cyl(0.012, 0.06, dark, 0, 0.16, 0), new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), std('#ff2a1a', { emissive: '#ff2a1a', emissiveIntensity: 2 })).translateY(0.2)),
     launcher: () => group(cyl(0.034, 0.34, dark, 0, 0.13, -0.12).rotateX(Math.PI / 2), box(0.05, 0.07, 0.13, dark, 0, 0.12, 0.1), box(0.04, 0.06, 0.2, olive, 0, 0.11, 0.26), box(0.035, 0.1, 0.045, dark, 0, 0.04, 0.12)),
     shell: () => group(cyl(0.024, 0.09, std('#b8923c', { metalness: 0.8, roughness: 0.3, emissive: '#3a2a08', emissiveIntensity: 0.6 }), -0.03, 0.045, 0), cyl(0.024, 0.09, olive, 0.03, 0.045, 0), new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 6), olive).translateX(0.03).translateY(0.09)),
+    // 一盒霰弹：红纸盒、盒口露着两排黄铜弹底
+    buck: () => { const card = std('#8e2a20', { emissive: '#3a0c08', emissiveIntensity: 0.6, roughness: 0.75 }), brass = std('#c8a24a', { metalness: 0.8, roughness: 0.3, emissive: '#3a2a08', emissiveIntensity: 0.5 }), g = group(box(0.16, 0.075, 0.1, card, 0, 0.0375, 0), box(0.165, 0.012, 0.105, white, 0, 0.03, 0));
+      for (let i = 0; i < 5; i++) for (const z of [-0.025, 0.025]) g.add(cyl(0.011, 0.012, brass, -0.056 + i * 0.028, 0.08, z)); return g; },
     smg: () => group(box(0.05, 0.07, 0.36, dark, 0, 0.12, 0), box(0.04, 0.13, 0.05, dark, 0, 0.04, 0.08), box(0.035, 0.16, 0.045, dark, 0, 0.02, -0.05), cyl(0.02, 0.16, dark, 0, 0.12, -0.26).rotateX(Math.PI / 2), box(0.03, 0.05, 0.14, dark, 0, 0.11, 0.24)),
     // 原点在柄尾，柄朝 +y，刃朝 −x、尖镐朝 +x（挂在消火栓箱里时贴着箱膛）
     axe: () => group(cyl(0.015, 0.6, wood, 0, 0.3, 0), cyl(0.018, 0.15, dark, 0, 0.085, 0), cyl(0.021, 0.02, dark, 0, 0.01, 0), box(0.07, 0.1, 0.036, axeRed, -0.01, 0.56, 0),
@@ -110,6 +114,7 @@ export function createSupplies(G, { scene, ui = null, actions = null, ammo = nul
     else if (kind === 'smg') got = G.weapon?.grant?.('smg') ? 1 : 0; // 第一次捡：换到手上；已经有了：当两个弹匣
     else if (kind === 'launcher') got = G.weapon?.grant?.('launcher') ? 1 : 0;
     else if (kind === 'shell') got = G.weapon?.owns?.launcher && G.weapon.launcher.addShells(P.shell.give * n * mul) > 0 ? 1 : 0; // 没有榴弹枪的时候捡不了，留在原地
+    else if (kind === 'buck') got = G.weapon?.owns?.shotgun && G.weapon.shotgun.addShells(P.buck.give * n * mul) > 0 ? 1 : 0; // 霰弹枪还没拿到：留在原地
     else if (kind === 'axe') { got = G.weapon?.setMelee && G.weapon.melee !== 'axe' ? 1 : 0; if (got) G.weapon.setMelee('axe'); } // 近战从刀换成斧子（已经是斧子了就不捡）
     else got = actions?.give?.(n * mul, kind) || 0;
     paint();
@@ -168,7 +173,8 @@ export function createSupplies(G, { scene, ui = null, actions = null, ammo = nul
     get drops() { return drops; }, get busy() { return busy; },
     get enabled() { return enabled; }, set enabled(v) { v = !!v; if (v !== enabled) { enabled = v; if (!v) { busy = null; clearDrops(); } paint(); } },
     /** 存档点记下身上的东西（投掷物、血量、近战用的是刀还是斧子一起） */
-    snapshot() { return { medkit: inv.medkit, pills: inv.pills, frag: actions?.countOf?.('frag') ?? 0, fire: actions?.countOf?.('fire') ?? 0, lure: actions?.countOf?.('lure') ?? 0, hp: player()?.health ?? maxHp(), smg: !!G.weapon?.owns?.smg, shells: G.weapon?.owns?.launcher ? (G.weapon.launcher.state.ammo | 0) + (G.weapon.launcher.state.reserve | 0) : -1, melee: G.weapon?.melee || 'knife' }; },
+    snapshot() { return { medkit: inv.medkit, pills: inv.pills, frag: actions?.countOf?.('frag') ?? 0, fire: actions?.countOf?.('fire') ?? 0, lure: actions?.countOf?.('lure') ?? 0, hp: player()?.health ?? maxHp(), smg: !!G.weapon?.owns?.smg, shells: G.weapon?.owns?.launcher ? (G.weapon.launcher.state.ammo | 0) + (G.weapon.launcher.state.reserve | 0) : -1, melee: G.weapon?.melee || 'knife',
+      buck: G.weapon?.owns?.shotgun ? (G.weapon.shotgun.state.ammo | 0) + (G.weapon.shotgun.state.reserve | 0) : -1 }; }, // buck：霰弹枪里和身上一共几发（−1 = 还没有这把枪）
     /** 从存档点重来：身上的东西照存档时的来，血量至少 restoreHp */
     restore(snap) {
       if (!snap) return;
@@ -176,6 +182,7 @@ export function createSupplies(G, { scene, ui = null, actions = null, ammo = nul
       if (actions?.give) { for (const k of ['fire', 'lure']) if (snap[k] > 0) actions.give(snap[k], k); const have = actions.countOf?.('frag') ?? 0; if ((snap.frag | 0) > have) actions.give(snap.frag - have, 'frag'); } // 手雷也照存档时的还（重开给的那两颗不够数就补上）
       if (snap.smg) G.weapon?.grant?.('smg', { equip: false });
       if (snap.shells >= 0 && G.weapon?.grant?.('launcher', { equip: false })) { const st = G.weapon.launcher.state; st.ammo = Math.min(1, snap.shells); st.reserve = Math.max(0, snap.shells - st.ammo); }
+      if (snap.buck >= 0 && G.weapon?.grant?.('shotgun', { equip: false })) { const st = G.weapon.shotgun.state, tube = G.weapon.shotgun.spec.tube; st.ammo = Math.min(tube, snap.buck); st.reserve = Math.max(0, snap.buck - st.ammo); st.chambered = st.ammo > 0; }
       if (snap.melee && snap.melee !== 'knife') G.weapon?.setMelee?.(snap.melee); // 斧子只给不收
       const p = player(); if (p) p.health = Math.min(maxHp(), Math.max(P.restoreHp, snap.hp || 0));
       paint();
@@ -203,10 +210,10 @@ export function createSupplies(G, { scene, ui = null, actions = null, ammo = nul
           d.g.removeFromParent(); drops.splice(i, 1);
           if (d.kind === 'smg') say(`捡到冲锋枪 · 动静小，${touch ? '点换枪键切换' : '按 4 换'}`, 3); else if (d.kind === 'launcher') say(had ? `榴弹 +${P.shell.give}` : `捡到榴弹枪 · 一发一装，${touch ? '点换枪键切换' : '按 5 换'}`, had ? 1.8 : 3);
           else if (d.kind === 'axe') say(`捡到消防斧 · 近战换成斧子：抡得开，一下能砍倒两只（${touch ? '近战键' : 'V / F'}）`, 3.2);
-          else if (d.kind === 'shell') say(`榴弹 +${P.shell.give * (G.rewardMul || 1)}`, 1.8); else if (d.kind !== 'ammo') say(`捡到${P[d.kind].name}${x2}`, 1.8);
+          else if (d.kind === 'shell') say(`榴弹 +${P.shell.give * (G.rewardMul || 1)}`, 1.8); else if (d.kind === 'buck') say(`霰弹 +${P.buck.give * (G.rewardMul || 1)}`, 1.8); else if (d.kind !== 'ammo') say(`捡到${P[d.kind].name}${x2}`, 1.8);
           G.audio?.play?.('reload', { gain: 0.4, pitch: 1.3 });
           G.events?.emit?.('supply:pickup', { kind: d.kind });
-        } else if (d.fullT <= 0) { d.fullT = 4; if (d.kind !== 'smg' && d.kind !== 'axe' && !(d.kind === 'shell' && !G.weapon?.owns?.launcher)) say(`${P[d.kind].name}带满了`, 1.5); } // 冲锋枪捡不起来只会是模型还没加载好：不吭声，等一下就能捡
+        } else if (d.fullT <= 0) { d.fullT = 4; if (d.kind !== 'smg' && d.kind !== 'axe' && !(d.kind === 'shell' && !G.weapon?.owns?.launcher) && !(d.kind === 'buck' && !G.weapon?.owns?.shotgun)) say(`${P[d.kind].name}带满了`, 1.5); } // 冲锋枪捡不起来只会是模型还没加载好：不吭声，等一下就能捡
       }
     },
     buildUi() {

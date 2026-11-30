@@ -38,6 +38,14 @@ export const RELOAD_FEEL = Object.freeze({
     bolt: { p: [0, 0.5, 0.12], r: [1.7, -0.08, -0.5], buzz: 0.026, shake: 0.26, cam: [0.4, -0.14] },     // 合上枪管：最重的一下
     done: { p: [0, 0.05, 0], r: [0.15, 0, 0], buzz: 0, shake: 0, cam: [0, 0] },
   }),
+  // 霰弹枪：bolt 是泵往后拉到底（退壳），tap 是往前推到位（上膛）——一拉一推两下都要有劲；magin 是塞进一发
+  shotgun: Object.freeze({
+    start: { p: [0, -0.04, 0.03], r: [-0.2, 0, 0.25], buzz: 0, shake: 0.04, cam: [0.02, 0] },
+    magin: { p: [0, 0.16, -0.08], r: [0.5, 0, -0.2], buzz: 0.012, shake: 0.1, cam: [0.1, -0.05] },
+    bolt: { p: [0, -0.1, 0.36], r: [-0.55, 0.1, 0.4], buzz: 0.022, shake: 0.2, cam: [-0.2, 0.1] },
+    tap: { p: [0, 0.12, -0.34], r: [0.7, -0.06, -0.35], buzz: 0.024, shake: 0.2, cam: [0.24, -0.08] },
+    done: { p: [0, 0.05, 0], r: [0.15, 0, 0], buzz: 0, shake: 0, cam: [0, 0] },
+  }),
 });
 /** 弹簧：k 刚度、c 阻尼（位置 / 转角共用）；camK / camC 镜头那一路；buzzHz 抖动频率、buzzDecay 衰减（1/秒） */
 export const FEEL_SPRING = Object.freeze({ k: 210, c: 17, camK: 260, camC: 22, buzzHz: 38, buzzDecay: 16, maxP: 0.06, maxR: 0.16, maxCam: 0.025 });

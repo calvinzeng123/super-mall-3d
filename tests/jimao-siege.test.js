@@ -29,12 +29,14 @@ import { ROOF_GUN, siteGeom, blockNav, unblockNav, segDist2 } from '../src/jimao
 const L = buildPlayableLayout({ mode: 'arcade' }), nav = buildNav(L, { gates: 'open' }), runs = stairRuns(nav);
 const seq = (seed) => { let s = seed; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); for (let i = 0; i < 5; i++) r(); return r; };
 const elev = (id) => L.levels.find((l) => l.id === id).elev;
+// 一局的步骤（第十轮：一层守点之后加了商场楼顶架天线、地下车库那两步——巡逻车拿霰弹枪、轰开去那栋楼路上的门；见 jimao-siege-garage.test.js）
+const STAGE_KINDS = Object.freeze(['crank', 'shutter', 'crowbar', 'rescue', 'escort', 'pry', 'sneak', 'pistol', 'note', 'card', 'fuel', 'gen', 'open', 'locker', 'holdout', 'antenna', 'patrol', 'breach', 'switch', 'tool', 'gate', 'tool', 'gate', 'breach', 'tool', 'gate', 'flare']); // 最后一道关的工具那一户门口要先轰开
 
 test('抽一局：武器柜 → 合闸 → 三道关（各一件工具、一处关卡）→ 信号弹；三道关种类不同、楼层一道比一道高，每一步的位置都在那一层的空地上', () => {
   const seen = new Set();
   for (const seed of [3, 7, 21, 99, 1234, 4321, 777, 2024]) {
     const plan = siegePlan(seq(seed), L, nav, runs);
-    assert.deepEqual(plan.stages.map((s) => s.kind), ['crank', 'shutter', 'crowbar', 'rescue', 'escort', 'pry', 'sneak', 'pistol', 'note', 'card', 'fuel', 'gen', 'open', 'locker', 'holdout', 'switch', 'tool', 'gate', 'tool', 'gate', 'tool', 'gate', 'flare']);
+    assert.deepEqual(plan.stages.map((s) => s.kind), STAGE_KINDS);
     assert.equal(new Set(plan.gates.map((g) => g.type)).size, 3, '三道关种类不同');
     plan.gates.forEach((g, i) => { const [lo, hi] = SIEGE.gates[i]; assert.ok(g.n >= lo && g.n <= hi, `第 ${i + 1} 道关在 ${g.n}F`); assert.equal(g.runs.length, 2, '两部楼梯都拦着'); assert.equal(plan.stages[g.stage].kind, 'gate'); seen.add(g.type); });
     for (const st of plan.stages) {
@@ -233,7 +235,7 @@ test('任务的样子：九个目标一个一个放（后面的锁着）；撤�
   const { G, siege, director, flow, begin, store } = sworld();
   assert.equal(siege.enabled, true);
   const m = begin();
-  assert.equal(m.type, 'siege'); assert.equal(m.objectives.length, m.plan.stages.length); assert.equal(m.plan.stages.length, 23); assert.deepEqual(m.objectives.map((o) => !!o.locked), m.objectives.map((o, i) => i !== 0));
+  assert.equal(m.type, 'siege'); assert.equal(m.objectives.length, m.plan.stages.length); assert.equal(m.plan.stages.length, STAGE_KINDS.length); assert.deepEqual(m.objectives.map((o) => !!o.locked), m.objectives.map((o, i) => i !== 0));
   const x = m.extraction; assert.equal(x.id, 'heli'); assert.equal(x.floor, 'A-RF'); assert.equal(x.closed, true); assert.equal(x.vehicle, SIEGE.pad);
   assert.ok(Math.hypot(x.x - SIEGE.pad.x, x.z - SIEGE.pad.z) < 6 && Math.hypot(x.x - SIEGE.pad.x, x.z - SIEGE.pad.z) > 1, '登机门在机身旁边');
   assert.ok(x.flight.poseAt && x.ride.spawns && x.ride.targets && x.ride.onBoard && x.orbit.center);
@@ -257,12 +259,12 @@ test('一步步来：开了武器柜步枪才有子弹；每完成一步放出�
   cut(at('arms') - at('pistol')); run(0.1);
   assert.equal(S.stage, at('arms') + 1); assert.equal(G.rifle.ammo, SIEGE.ammo.rifle); assert.equal(G.rifle.reserve, SIEGE.ammo.reserve); assert.equal(G.weapon.picked, 'rifle');
   assert.deepEqual(m.objectives.map((o) => !!o.locked), m.objectives.map((o, i) => i !== at('arms') + 1));
-  cut(2); run(0.1); assert.equal(S.stage, at('power') + 1); assert.ok(S.noise > 60, '拉闸动静很大'); assert.equal(G.liftAllow({ id: 'A-ST1' }, 'A-B1', `A-${m.plan.gates[0].n}F`), null);
+  cut(at('power') + 1 - S.stage); run(0.1); assert.equal(S.stage, at('power') + 1); assert.ok(S.noise > 60, '拉闸动静很大'); assert.equal(G.liftAllow({ id: 'A-ST1' }, 'A-B1', `A-${m.plan.gates[0].n}F`), null);
   const g0 = m.plan.gates[0]; assert.match(G.stairBlock(runs.find((r) => r.id === g0.runs[1]), 'up'), /先找/); assert.equal(G.stairBlock(runs.find((r) => r.id === g0.runs[1]), 'down'), null);
   cut(2); run(1); assert.equal(S.stage, at('power') + 3); assert.ok(g0.block.children[0].position.lengthSq() > 0.5 || g0.block.children[0].scale.x < 0.5 || !g0.block.children[0].visible, '第一道关的大件挪开了');
   // 改过：关卡解决了，第一道关那层（合闸后就摆满了）还没清干净，所以换成「楼梯口还有丧尸」（逐层破楼，见下面爬楼的几个测试）
   assert.match(G.stairBlock(runs.find((r) => r.id === g0.runs[0]), 'up'), /^楼梯口还有丧尸/, '关卡那句没了，换成这一层还没清干净');
-  cut(4); run(0.1); assert.equal(S.stage, m.plan.stages.length - 1); assert.equal(S.hold, -1);
+  cut(m.plan.stages.length - 1 - S.stage); run(0.1); assert.equal(S.stage, m.plan.stages.length - 1); assert.equal(S.hold, -1);
   cut(1); run(0.1); assert.equal(S.stage, m.plan.stages.length); assert.ok(S.hold >= 0, '信号弹点着了，开始守');
   assert.equal(m.text({ allCut: true }), '守住屋顶，等直升机');
 });
@@ -661,7 +663,7 @@ test('抽楼：公寓多、北区 1 号楼少，可以指定；北区那一局�
   const T = TOWERS.T1, lift = nav.links.find((l) => l.id === T.lift), s = FPS_MISSION.spawn, start = { floor: s.floor, x: s.x, z: s.z, y: elev(s.floor), slope: null };
   for (const seed of [5, 77, 4321]) {
     const plan = siegePlan(seq(seed), L, nav, runs, T);
-    assert.equal(plan.tower, T); assert.deepEqual(plan.stages.map((q) => q.kind), ['crank', 'shutter', 'crowbar', 'rescue', 'escort', 'pry', 'sneak', 'pistol', 'note', 'card', 'fuel', 'gen', 'open', 'locker', 'holdout', 'switch', 'tool', 'gate', 'tool', 'gate', 'tool', 'gate', 'flare']);
+    assert.equal(plan.tower, T); assert.deepEqual(plan.stages.map((q) => q.kind), STAGE_KINDS);
     for (const st of plan.stages) { const q = landAt(nav, st.site.x, st.site.z, st.site.y + 0.6); assert.ok(q && q.floor === st.floor && clear(nav, q), `${st.id}（${st.label}）站得住`); }
     assert.equal(plan.stages[plan.powerStage].floor, 'P1-B1'); assert.match(plan.stages[plan.powerStage].text, /北区 1 号楼停电/); assert.equal(plan.stages.at(-1).floor, 'T1-RF');
     plan.gates.forEach((g, i) => { const [lo, hi] = T.gates[i]; assert.ok(g.n >= lo && g.n <= hi && g.floor === `T1-${g.n}F` && g.runs.length === 2, `第 ${i + 1} 道关在 ${g.n}F`); });
@@ -916,7 +918,7 @@ test('治疗：轻伤先吃药、重伤用医疗包；医疗包包扎 2.6 秒回
   step(0.1); assert.equal(supplies.inv.pills, 2); assert.equal(thrown.fire, 1); assert.equal(supplies.drops.length, 2, '远处的、楼上的没捡');
   assert.ok(supplies.drops.includes(kit) && supplies.drops.includes(up) && !supplies.drops.includes(pill) && !supplies.drops.includes(fire));
   supplies.place('pills', { x: p.x + 0.4, y: p.y, z: p.z }); step(0.2); assert.equal(supplies.drops.length, 3, '带满了：留在原地');
-  const snap = supplies.snapshot(); assert.deepEqual({ ...snap }, { medkit: 0, pills: 2, frag: 2, fire: 1, lure: 0, hp: 100, smg: false, shells: -1, melee: 'knife' });
+  const snap = supplies.snapshot(); assert.deepEqual({ ...snap }, { medkit: 0, pills: 2, frag: 2, fire: 1, lure: 0, hp: 100, smg: false, shells: -1, melee: 'knife', buck: -1 });
   supplies.reset(); assert.equal(supplies.drops.length, 0); assert.equal(supplies.inv.pills, 0);
   thrown.fire = 0; player.health = 20; supplies.restore(snap); assert.equal(supplies.inv.pills, 2); assert.equal(thrown.fire, 1); assert.equal(player.health, 100);
   player.health = 20; supplies.restore({ ...snap, hp: 12 }); assert.equal(player.health, SUPPLY.restoreHp, '重来时血量至少 60');
@@ -930,7 +932,7 @@ test('围城里的补给和安全点：不回血；武器柜、工具间、楼�
   assert.equal(G.noRegen, true); assert.equal(supplies.enabled, true);
   const plan = siege.plan, kinds = () => supplies.drops.map((d) => d.kind).sort().join(',');
   // 开局：武器柜 1 样 + 三间工具间各 2 样 + 楼顶 2 样 + 店门外消火栓箱里的斧子；合闸、清关的补给还没出来
-  assert.equal(supplies.drops.length, LOOT.pistol.length + LOOT.locker.length + LOOT.holdout.length + 6 + LOOT.flare.length + 1);
+  assert.equal(supplies.drops.length, LOOT.pistol.length + LOOT.locker.length + LOOT.holdout.length + plan.breaches.length * LOOT.breach.length + 6 + LOOT.flare.length + 1); // 每道要轰开的门跟前一盒霰弹（巡逻车、楼顶天线那儿是安全点，记的时候才摆）
   assert.ok(!supplies.drops.some((d) => d.kind === 'medkit' && Math.abs(d.pos.y - plan.stages[plan.powerStage].site.y) < 0.5 && Math.hypot(d.pos.x - plan.stages[plan.powerStage].site.x, d.pos.z - plan.stages[plan.powerStage].site.z) < 3));
   for (let i = 0; i < plan.stages.length; i++) {
     const list = lootOf(plan, i), st = plan.stages[i]; if (i < plan.armsStage && st.kind !== 'pistol') { assert.equal(list.length, 0, '商场段的小步骤不出补给'); continue; } assert.ok(list.length >= 1 && list.length <= (st.kind === 'flare' ? 4 : 3), st.id); // 楼顶信号弹旁边多一颗手雷（守屋顶用）
@@ -940,13 +942,15 @@ test('围城里的补给和安全点：不回血；武器柜、工具间、楼�
   for (const i of plan.gates.map((g) => g.stage)) assert.ok(lootOf(plan, i).includes('medkit'), '每个安全点都有医疗包');
   // 拿枪、合闸：出补给、记安全点
   const before = supplies.drops.length;
-  cut(plan.powerStage); run(0.1); assert.equal(director.state.checkpoint, null, '拿枪、守点都不算安全点');
+  cut(plan.stageOf('patrol')); run(0.1); assert.equal(director.state.checkpoint, null, '拿枪、守点都不算安全点');
+  cut(1); run(0.1); assert.equal(director.state.checkpoint?.label, '地下车库', '巡逻车里拿到霰弹枪：车库是一个安全点'); director.state.checkpoint = null;
+  cut(plan.powerStage - plan.stageOf('patrol') - 1); run(0.1);
   player.pos.set(plan.stages[plan.powerStage].site.x, plan.stages[plan.powerStage].site.y, plan.stages[plan.powerStage].site.z); player.yaw = 1.2;
   supplies.give('pills', 1); thrown.lure = 1; player.health = 64;
   cut(1); run(0.1);
   const c = director.state.checkpoint;
   assert.ok(c && c.kind === 'safe' && c.stage === plan.powerStage + 1 && c.label === '配电室' && c.start.yaw === 1.2 && c.start.pos.distanceTo(player.pos) < 1e-6);
-  assert.deepEqual({ ...c.kit }, { medkit: 0, pills: 1, frag: 2, fire: 0, lure: 1, hp: 64, smg: false, shells: -1, melee: 'axe' }, '没拿消火栓箱里的斧子：撬棍那一步给上了');
+  assert.deepEqual({ ...c.kit }, { medkit: 0, pills: 1, frag: 2, fire: 0, lure: 1, hp: 64, smg: false, shells: -1, melee: 'axe', buck: -1 }, '没拿消火栓箱里的斧子：撬棍那一步给上了');
   assert.ok(supplies.drops.length >= before + LOOT.switch.length - 2, kinds());
   // 倒下：阵亡页换成「回到配电室重来」
   G.events.emit('player:dead', {}); assert.equal(director.dead.length, 1); assert.match(director.dead[0][1], /配电室/);
@@ -1204,8 +1208,8 @@ test('队友被巨尸拍飞：掉 28 血、往后滑出去几米、躺一秒多�
 test('商场段：锁在三层的店里 → 手摇柄、摇开卷帘 → 撬棍、撬开扶梯口 → 二层：手枪、值班表、三个储物柜选对的、发电机守 25 秒、按开卷帘 → 一层武器柜；一步放开一片', () => {
   const { G, siege, zombies, begin, cut, run, player, msgs } = sworld();
   const m = begin(), S = siege.state, plan = m.plan, M = plan.mall, at = plan.stageOf;
-  assert.deepEqual(plan.stages.slice(0, 16).map((s) => s.id), ['crank', 'exit', 'crowbar', 'rescue', 'escort', 'pry', 'sneak', 'pistol', 'note', 'card', 'fuel', 'gen', 'open', 'arms', 'holdout', 'power']);
-  assert.equal(plan.armsStage, 13); assert.equal(plan.powerStage, 15);
+  assert.deepEqual(plan.stages.slice(0, 19).map((s) => s.id), ['crank', 'exit', 'crowbar', 'rescue', 'escort', 'pry', 'sneak', 'pistol', 'note', 'card', 'fuel', 'gen', 'open', 'arms', 'holdout', 'antenna', 'patrol', 'breach0', 'power']);
+  assert.equal(plan.armsStage, 13); assert.equal(plan.powerStage, 18);
   // 开局在三层那家店里；每一步都站得住；三层的在三层、二层的在二层
   assert.equal(M.start.floor, 'P1-3F'); assert.ok(pointInPoly([M.start.x, M.start.z], M.shop.poly), '开局点在店里'); assert.ok(m.start.pos.y > 10);
   for (const st of plan.stages.slice(0, at('arms'))) { const q = landAt(nav, st.site.x, st.site.z, st.site.y + 0.6); assert.ok(q && q.floor === st.floor && clear(nav, q), `${st.id} 站得住`); assert.ok(st.text && st.hud && st.verb); }
@@ -1235,7 +1239,9 @@ test('商场段：锁在三层的店里 → 手摇柄、摇开卷帘 → 撬棍�
   cut(2); run(0.1); // 值班表 + 门禁卡
   // 发电机：打着以后倒计时，期间下一步（按开卷帘）锁着、一拨拨来；走完才放开
   cut(2); run(0.2); assert.ok(S.genT > MALL.gen.seconds - 1); // 油桶 + 发电机 assert.equal(m.objectives[at('open')].locked, true, '发电机没带起来，卷帘按不动');
-  const h0 = zombies.alive().filter((z) => z.hunt).length; run(MALL.gen.every + 2); assert.ok(zombies.alive().filter((z) => z.hunt).length > h0, '发电机的动静招来几只');
+  // 改过（第十轮）：数招来了几只，不数在场追人的净增——楼上楼下隔着关着的卷帘追人的现在寻路找不到路（连接表关没关现查），看不见时照规矩收回去
+  const born = []; { const sp = G.enemies.spawn.bind(G.enemies); G.enemies.spawn = (t, pos, o) => { const z = sp(t, pos, o); if (z && o?.hunt) born.push(z); return z; }; }
+  run(MALL.gen.every + 2); assert.ok(born.length >= MALL.gen.each, '发电机的动静招来几只');
   run(MALL.gen.seconds); assert.equal(S.genT, 0); assert.equal(m.objectives[at('open')].locked, false); assert.ok(msgs.some((t) => /发电机带起来了/.test(t)));
   cut(1); run(0.2);
   assert.equal(siege.inArea({ floor: 'P1-1F', x: -169, z: -90 }), true, '卷帘开了：能下一层'); assert.equal(siege.inArea({ floor: 'ground', x: 0, z: 0 }), false);
@@ -1342,10 +1348,10 @@ test('商场段的新玩法：救人以后护送到扶梯口才算完；潜行�
   { const back = player.pos.clone(); player.pos.x += 3; run(0.2); assert.equal(S.carry, false); player.pos.copy(back); run(0.2); assert.equal(S.carry, true, '走开再回到桶跟前：抬起来了'); }
   cut(1); run(0.2); assert.equal(S.carry, false, '加了油：桶放下了'); assert.equal(S.stage, at('open'));
   // 一层守点：开始以后倒计时，没撬开合闸那一步锁着；三个方向轮流来
-  cut(at('holdout') + 1 - S.stage); run(0.2); assert.equal(S.stage, at('power'));
-  assert.ok(S.holdT > SIEGE.holdout.seconds - 1); assert.equal(m.objectives[at('power')].locked, true, '后门没撬开：合闸锁着'); assert.ok(S.holdDirs.length >= 2, `${S.holdDirs.length} 个方向`);
+  cut(at('holdout') + 1 - S.stage); run(0.2); assert.equal(S.stage, at('antenna'));
+  assert.ok(S.holdT > SIEGE.holdout.seconds - 1); assert.equal(m.objectives[at('antenna')].locked, true, '后门没撬开：下一步（楼顶的天线）锁着'); assert.ok(S.holdDirs.length >= 2, `${S.holdDirs.length} 个方向`);
   const h0 = zombies.alive().filter((z) => z.hunt).length; run(SIEGE.holdout.every + 1); assert.ok(zombies.alive().filter((z) => z.hunt).length > h0, '一拨来了');
-  run(SIEGE.holdout.seconds); assert.equal(S.holdT, 0); assert.equal(m.objectives[at('power')].locked, false); assert.ok(msgs.some((t) => /卷帘撬开了/.test(t)));
+  run(SIEGE.holdout.seconds); assert.equal(S.holdT, 0); assert.equal(m.objectives[at('antenna')].locked, false); assert.ok(msgs.some((t) => /卷帘撬开了/.test(t)));
 });
 
 // ---- 清扫：楼里、楼梯间里的看不见也打不着，也打不着飞机 ----
