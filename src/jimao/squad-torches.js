@@ -14,7 +14,7 @@ import * as THREE from 'three';
  * light：真灯的盏数（按画质档）、光强、照程、半角、虚化、衰减。
  */
 export const SQUAD_TORCH = Object.freeze({
-  beam: Object.freeze({ length: 10, radius: 1.75, alpha: 0.075, color: 0xe6ecff, fade: 26, gone: 46 }),
+  beam: Object.freeze({ length: 10, radius: 1.75, alpha: 0.06, color: 0xe6ecff, fade: 26, gone: 46 }),
   glow: Object.freeze({ size: 0.16, gain: 0.9 }),
   light: Object.freeze({ count: Object.freeze({ low: 0, balanced: 0, high: 2, ultra: 2 }), power: 4.5, distance: 26, angle: 0.42, penumbra: 0.55, decay: 1, fade: 0.4 }),
 });

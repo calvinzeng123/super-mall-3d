@@ -10,11 +10,12 @@
 // 2. 灰尘（所有档，手机少一半）：镜头周围一个 7 米的方盒里几百个小点（一次绘制），盒子跟着镜头平移、点在盒子里绕圈（着色器里取模，不用每帧改顶点），
 //    慢慢飘；每个点只在手电光锥里才亮（按离灯的距离、离光轴的角度算），光锥外完全看不见。叠加混合、不写深度。
 import * as THREE from 'three';
+import { MOBILE } from '../render/device.js';
 
 /** haze：reach 光柱最远算多少米、steps 每像素取样几个、density 空气有多「浊」、open 雾远平面超过这么多米（室外）开始按比例缩小。
  *  dust：count 灰尘数（low 档用 lowCount）、box 方盒边长（米）、size 点的大小（像素 × 米）、drift 飘的速度（米 / 秒）、gain 亮度 */
 export const ATMOS = Object.freeze({
-  haze: Object.freeze({ reach: 22, steps: 6, density: 0.0042, open: 70 }),
+  haze: Object.freeze({ reach: 22, steps: 6, mobileSteps: 4, density: 0.0042, open: 70 }), // 手机每像素少取两个点（取样点是按像素抖开的，4 个也不出条纹）
   dust: Object.freeze({ count: 520, lowCount: 240, box: 7, size: 26, drift: 0.05, gain: 0.55 }),
 });
 
@@ -64,7 +65,7 @@ export function patchTorchHaze(chunks = THREE.ShaderChunk, H = ATMOS.haze) {
   chunks.fog_fragment = chunks.fog_fragment.replace(mixLine, mixLine + haze);
   return true;
 }
-export const HAZE_PATCHED = patchTorchHaze();
+export const HAZE_PATCHED = patchTorchHaze(THREE.ShaderChunk, MOBILE ? { ...ATMOS.haze, steps: ATMOS.haze.mobileSteps } : ATMOS.haze);
 
 /** 灰尘点在光锥里有多亮（0–1）：离灯 d 米、和光轴夹角的余弦 c、锥角余弦 coneCos。纯函数（着色器里同样的算式） */
 export function moteGlow(d, c, coneCos) {
