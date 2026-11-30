@@ -64,9 +64,11 @@ test('游戏版：污垢按 max(停电, 平时那层旧)，积水只在停电时
   assert.match(c.color, /wdPud = smoothstep\(.*\) \* wdUp \* wdGrime \* 1\.0000;/, '积水只乘停电，不乘平时那层旧（零点突围白天不积水）');
   assert.match(c.rough, /mix\(roughnessFactor, 0\.0600, wdPud\)/);
   assert.match(c.normal, /nonPerturbedNormal/);
+  assert.match(c.lights, /indirectSpecular \*= 1\.0 - 0\.6/, '积水处环境反射压暗（环境图是亮房间，不是这片黑车库）');
   // 墙（matte）没有积水：不算水洼、不抹平法线
   const w = worldDetailChunks(detailVariant(asset(), DETAIL_SURFACES.matte, M.full, true));
   assert.ok(!/wdPud = smoothstep/.test(w.color)); assert.ok(!/nonPerturbedNormal/.test(w.normal));
+  assert.equal(w.lights, '');
   assert.match(w.color, /wdDampW/, '墙根返潮'); assert.match(w.color, /wdSoot/, '烟熏'); assert.match(w.color, /wdLeak/, '漏水流痕');
   // 每档的取样：停电时第二次大块噪声 +1（在分支里）；手机档平时还是 +2
   for (const [prof, base] of [['standard', 3], ['full', 5]]) {

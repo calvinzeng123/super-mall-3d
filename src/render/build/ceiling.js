@@ -144,7 +144,7 @@ export function garageCeiling(ctx, b, lv, { batch = null } = {}) {
   // 梁和管线单独成一组：只在走进去（第一人称）时显示。俯视看这一层的平面时它们压在车位和车道上面，一团乱。
   const C = batch || new BatchSet(ctx.mats.base); // batch：单元测试传一个记账用的批次进来
   // 梁：游戏模式里是结构混凝土（structure，materials.js 只在游戏模式里有）；漫游照旧 matte
-  const beam = ctx.mats.base.structure ? 'structure' : 'matte';
+  const beam = ctx.mats?.base?.structure ? 'structure' : 'matte';
   // 各条车道的梁各管各的一片：长车道先做，后做的车道（斜着接进来的翼楼车道、叠在上面的共享车道）
   // 的梁和管线不伸进别人已经做过的那一片，不然不同朝向的梁在头顶交叉成一团。
   const aisles = lv.walk.filter((w) => w.kind === 'aisle' && w.rect && Math.max(w.rect.x1 - w.rect.x0, w.rect.z1 - w.rect.z0) >= 6)

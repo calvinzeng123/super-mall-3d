@@ -214,7 +214,7 @@ export function buildParking(ctx) {
     }
 
     // 柱：混凝土 + 分区色带 + 防撞护角。游戏模式里柱身用 structure（刷了漆的结构混凝土：气孔、模板印；漫游没有这个材质，照旧 matte）
-    const concrete = ctx.mats.base.structure ? 'structure' : 'matte';
+    const concrete = ctx.mats?.base?.structure ? 'structure' : 'matte';
     for (const col of P.columns) {
       B.frame(col.frame, () => {
         B.get(concrete).box(col.lx, y0 + H / 2, col.lz, 0.6, H, 0.6, '#cfd3d7');

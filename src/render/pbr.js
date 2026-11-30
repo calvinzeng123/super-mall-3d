@@ -84,7 +84,8 @@ export const DETAIL_SURFACES = Object.freeze({
   // 车库的柱子、梁（结构混凝土刷了一层漆）：隧道混凝土的气孔、模板印透过漆面，法线深一点
   structure: { id: 'tunnel_concrete', strength: 0.85, meters: 2.2, normal: 0.75, patch: 0.14, sheen: 0.2, broad: 0.4, cavity: 0.1 },
   // 游戏自己的物件（巡逻车、发电机、配电柜、卷帘）：图集的漆面 / 金属纹只有一小块、拉到整件上是糊的，再按世界坐标叠一层
-  propPaint: { id: 'painted_plaster', strength: 0.45, meters: 1.1, normal: 0.18, patch: 0.1, sheen: 0.3, cavity: 0.03 },
+  // 车漆、钢板漆面要浅：抹灰的颗粒压到 0.25（深了像水磨石，不像漆），细节主要靠污垢和粗糙度起伏
+  propPaint: { id: 'painted_plaster', strength: 0.25, meters: 1.1, normal: 0.1, patch: 0.1, sheen: 0.3, cavity: 0.02 },
   propMetal: { id: 'brushed_metal', strength: 0.45, meters: 0.8, normal: 0.35, patch: 0.08, sheen: 0.24, cavity: 0.05 },
 });
 
@@ -514,7 +515,8 @@ function macroChunk(v) {
   const stain = 'float wdStain = smoothstep(0.83, 0.9, wdM.g) * (1.0 - 0.55 * smoothstep(0.9, 0.98, wdM.g));';
   if (!v.cheap) return `vec4 wdM = texture2D(wdMacro, wdP * ${f3(1 / MACRO_METERS)} + vec2(0.13, 0.41));
     ${stain}`;
-  return `vec4 wdM = smoothstep(0.22, 0.78, wdVnoise(wdP * 0.3 + vec2(0.13, 0.41)) * 0.65 + wdVnoise(wdP * 0.71 + vec2(5.3, 1.7)) * 0.35);
+  // 一层就够（4 个角的哈希）：省内存档的手机按每像素的算术算账——墙上连流痕、积水场一共三层，地面连磨穿三层
+  return `vec4 wdM = smoothstep(0.15, 0.85, wdVnoise(wdP * 0.42 + vec2(0.13, 0.41)));
     wdM.b = 0.0;
     if (wdWall > 0.5) wdM.b = smoothstep(0.74, 0.94, wdVnoise(vec2(wdP.x * 6.0, wdP.y * 0.37)).x) * smoothstep(0.35, 0.75, wdM.g);
     ${stain}`;
@@ -563,6 +565,12 @@ function gameGrime(v) {
 const GAME_ROUGH = `
     roughnessFactor = min(roughnessFactor, mix(1.0, ${f3(PUDDLE.dampRough)}, wdDampF));
     roughnessFactor = mix(roughnessFactor, ${f3(PUDDLE.rough)}, wdPud);`;
+/**
+ * 游戏版：积水处的环境反射压到四成。环境图是一张通用的亮房间（不是这片黑车库），水面粗糙度 0.06、掠射角菲涅尔接近 1，
+ * 照原样反射出来是一汪汪发白的牛奶；手电、应急灯这些直射光的高光不动（那是要的反光）。
+ */
+const GAME_LIGHTS = `#include <lights_fragment_end>
+    reflectedLight.indirectSpecular *= 1.0 - 0.6 * max(wdPud, wdDampF * 0.5);`;
 /** 游戏版的法线：水面把细节法线抹平（回到几何法线），再加一点点水纹（波长 1.5 米上下、幅度 1.2%）——反光是一道微微弯的亮影，不是死板的镜面点，也不碎成锡纸 */
 const GAME_NORMAL = `
     if (wdPud > 0.001) {
@@ -676,7 +684,7 @@ export function worldDetailChunks(v) {
   }
   const rough = `roughnessFactor = clamp(roughnessFactor + wdRough, 0.05, 1.0);` + (G ? GAME_ROUGH : '');
   if (G && v.puddle > 0) normal += GAME_NORMAL;
-  return { pars, faces, map: v.panel ? panelMapChunk(v) : '', color, rough, normal, normalMap: !!v.panel };
+  return { pars, faces, map: v.panel ? panelMapChunk(v) : '', color, rough, normal, normalMap: !!v.panel, lights: G && v.puddle > 0 ? GAME_LIGHTS : '' };
 }
 
 /** 一个变体每像素多取样几次（朝上的面 / 墙面分开数；不含材质自己原来就取的贴图）。报告和测试用 */
@@ -743,6 +751,7 @@ function hookDetail(mat, variant, textures, key) {
       .replace('#include <color_fragment>', `#include <color_fragment>\n${early ? '' : chunks.faces}${chunks.color}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${chunks.rough}`)
       .replace('#include <normal_fragment_maps>', `${maps}\n${chunks.normal}`);
+    if (chunks.lights) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', chunks.lights);
     // 这份材质（也可能是克隆）画之前更新脚下地面的高度；材质自己原来的 onBeforeRender 照样调
     if (this && this.onBeforeRender !== detailBeforeRender && !this.userData?.detailBeforeRender) {
       const own = this.onBeforeRender;
