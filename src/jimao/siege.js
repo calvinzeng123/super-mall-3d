@@ -1293,7 +1293,7 @@ export function createSiege(G, { layout, nav, scene, ui = null, zombies, directo
           outroTick: (dt) => { if (demo.running) demo.tick(dt); }, outroTitle: () => (demo.chosen ? '<b>大楼已炸毁</b>直升机已离开云澜汇上空' : null),
           ground: (s0) => landAt(nav, s0.x, s0.z, s0.y)?.y ?? 0 } }, // 坠机落在哪：正下方最高的那层楼面（楼顶 / 商场屋面 / 街上）
       text: (c, ride) => textNow(c, ride), markers: () => guestMarks(),
-      radio: { intro: '这里是指挥中心。商场已经沦陷，地面出不去。你们被困在三层的影城里，手上只有一把刀、两颗手雷。先想办法出去，一层一层往下摸到保安室拿枪，再上公寓楼顶，直升机到那儿接你。'.replace('公寓楼顶', T.roofName).replace('影城', plan.mall.shop.name || '店') + (G.squad?.wanted ? '保安阿哲和林医生跟你一起走，互相照应。' : ''),
+      radio: { intro: '这里是指挥中心。商场已经沦陷，地面出不去。你们被困在三层的影城里，手上只有一把刀、两颗手雷。先想办法出去，一层一层往下摸到保安室拿枪，再穿过地下车库进公寓，上公寓楼顶，直升机到那儿接你。'.replace('进公寓，上公寓楼顶', `进${T.name}，上${T.roofName}`).replace('影城', plan.mall.shop.name || '店') + (G.squad?.wanted ? '保安阿哲和林医生跟你一起走，互相照应。' : ''),
         contact: '它们发现你了！', cut: plan.stages.slice(0, -1).map((st, i) => cutLine(plan, i)), all: `信号弹点着了！直升机 ${holdPlan().hold} 秒后到，守住屋顶！`, low: '你被咬伤了，拉开距离。', done: '指挥中心收到。幸存者已撤离云澜汇——干得漂亮。' } };
     S.plan = plan; S.mission = m; S.flight = flight; flight.twin = twin;
     // 爬楼那几层的落点：从现在起分帧算（商场那段要走好几分钟，进楼时早算好了）
