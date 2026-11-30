@@ -12,6 +12,7 @@ import { HELD_POSES } from '../src/jimao/soldier.js';
 import { RELOAD_FEEL } from '../src/jimao/reload-feel.js';
 import { SIEGE } from '../src/jimao/siege.js';
 import { ZOMBIE, KINDS } from '../src/jimao/zombie.js';
+import { createPerkRules } from '../src/jimao/perks.js';
 
 const seq = (seed) => { let s = seed; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); for (let i = 0; i < 5; i++) r(); return r; };
 const run = (L, secs, input = {}, out = []) => { for (let t = 0; t < secs - 1e-9; t += 1 / 60) out.push(...L.step(1 / 60, typeof input === 'function' ? input(t) : input)); return out; };
@@ -70,6 +71,16 @@ test('状态机：打一发要拉一下泵（这期间打不出第二发）；�
   assert.deepEqual(L3.step(1 / 60, { fire: true }), ['shot']);
   // 冲刺 / 切枪时（canFire 假）不开火、也不自己装弹
   const L4 = createShotgunLogic(); assert.deepEqual(run(L4, 0.5, { fire: true, canFire: false }), []);
+});
+
+test('通关技能：快手换弹让装一管的时间按 mul 缩短、弹药无限时装弹不扣备弹；没技能原样', () => {
+  const store = { enabled: () => true }, all = createPerkRules(store); all.arm();
+  const empty = (perks) => { const L = createShotgunLogic(SHOTGUN, () => perks); Object.assign(L.state, { ammo: 0, chambered: false }); return L; };
+  const time = (L) => { L.startReload(); let t = 0; while (L.state.reload && t < 10) { L.step(1 / 120, {}); t += 1 / 120; } return t; };
+  const L0 = empty(null), L1 = empty(all), t0 = time(L0), t1 = time(L1);
+  assert.equal(L0.state.ammo, 6); assert.equal(L0.state.reserve, SHOTGUN.reserve - 6);
+  assert.equal(L1.state.ammo, 6); assert.equal(L1.state.reserve, SHOTGUN.reserve, '弹药无限：备弹不扣');
+  assert.ok(Math.abs(t1 / t0 - all.mul('reload', 'shotgun')) < 0.03, `快手换弹 ${t1.toFixed(2)} / ${t0.toFixed(2)}`);
 });
 
 test('装弹能被开火打断：已经塞进去的算数，手里那发还没到装弹口就放下；没弹了打不断；备弹见底就装到没有为止；没弹的空枪声不连着响', () => {

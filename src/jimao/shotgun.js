@@ -79,7 +79,7 @@ export function loadPose(k, P = LOAD) {
  *   ['shot'] 打了一发；['pump'] 泵拉到底退壳；['chamber'] 泵推到位；['reload-start']、['shell'] 塞进一发、['reload-end']；['dry'] 空枪。
  * 装弹能被开火打断：手里那一发还没送到装弹口就放下，已经在往里推的推完，然后收枪（弹膛空着的先拉一下泵）开火。
  */
-export function createShotgunLogic(W = SHOTGUN) {
+export function createShotgunLogic(W = SHOTGUN, perks = () => null) { // perks()：G.perks（通关技能的钩子：快手换弹 / 弹药无限，见 perks.js 的 createPerkRules）
   const S = { ammo: W.tube, reserve: W.reserve, chambered: true, pumpT: 0, pumpK: 1, racking: false, reload: null, queued: 0, lastShot: -9, time: 0 };
   const startReload = () => { if (S.reload || S.ammo >= W.tube || S.reserve <= 0 || S.pumpT > 0) return false; S.reload = { phase: 'in', t: 0, stop: false, loaded: false, n: 0 }; return true; };
   /** 拉一下泵（eject：有壳要退）。rack 秒 / pump 秒 */
@@ -99,13 +99,13 @@ export function createShotgunLogic(W = SHOTGUN) {
     const r = S.reload;
     if (r) {
       if (S.queued > 0 && S.ammo > 0) r.stop = true;
-      r.t += dt;
+      r.t += dt * (perks()?.rate?.('reload', 'shotgun') ?? 1); // [perks] 快手换弹：抬枪、每一发、收枪的钟都走快
       if (r.phase === 'in') { if (r.stop) { r.phase = 'out'; r.t = 0; } else if (r.t >= W.reloadIn) { r.phase = 'shell'; r.t = 0; r.loaded = false; } }
       else if (r.phase === 'shell') {
         const k = r.t / W.reloadShell, p = loadPose(k);
         if (r.stop && !r.loaded && k < LOAD.fetch[1]) { r.phase = 'out'; r.t = 0; } // 还没送到装弹口：放下
         else {
-          if (!r.loaded && p.loaded) { r.loaded = true; r.n++; S.ammo++; S.reserve--; ev.push('shell'); }
+          if (!r.loaded && p.loaded) { r.loaded = true; r.n++; S.ammo++; S.reserve -= perks()?.spend?.('shotgun', 1) ?? 1; ev.push('shell'); }
           if (r.loaded && (r.stop || k >= 1)) { if (!r.stop && S.ammo < W.tube && S.reserve > 0) { r.t = 0; r.loaded = false; } else { r.phase = 'out'; r.t = 0; } }
         }
       } else if (r.t >= W.reloadOut * (r.stop ? 0.6 : 1)) { S.reload = null; ev.push('reload-end'); if (!S.chambered && S.ammo > 0) pump(W.rack, false); } // 弹膛空着：拉一下泵上膛
@@ -158,7 +158,7 @@ export function createShotgun(G, { camera, layer = 0, cloneHand = null, V = SHOT
   const leftBase = left ? left.position.clone() : null, leftQ = left ? left.quaternion.clone() : null;
   root.traverse((o) => { if (layer) o.layers.set(layer); });
 
-  const logic = createShotgunLogic(W), L = logic.state;
+  const logic = createShotgunLogic(W, () => G.perks), L = logic.state;
   const S = Object.assign(L, { cool: 0, ads: 0, adsLin: 0, spread: W.spreadHip, kick: 0, kickV: 0, flashT: 0, bob: 0, swayX: 0, swayY: 0, sprint: 0, tilt: 0, shots: 0 });
   const e1 = new THREE.Euler(), vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3(), vD = new THREE.Vector3(), qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), eA = new THREE.Euler();
   const rand = () => Math.random();
