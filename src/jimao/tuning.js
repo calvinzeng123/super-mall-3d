@@ -83,7 +83,7 @@ export function createTuning({ app, ui, grade, flow, mobile = false, storage = n
   /** 现在实际生效的值（调过的用调的，没调的读画质档位） */
   function current() {
     const q = app.quality || {};
-    return { maxFps: q.maxFps ?? t.maxFps, resolution: Math.min(t.resolution ?? q.pixelRatio ?? q.resolution ?? 1, q.pixelRatio ?? Infinity), shadows: t.shadows ?? !!q.shadows, aa: t.aa ?? true, fx: t.fx ?? !!q.hdr,
+    return { maxFps: q.maxFps ?? t.maxFps, resolution: Math.min(t.resolution ?? q.pixelRatio ?? q.resolution ?? 1, q.pixelRatio ?? Infinity), shadows: t.shadows ?? !!q.shadows, aa: t.aa ?? true, fx: t.fx ?? (!!q.hdr || (!!q.tier && q.tier !== 'low')), // 均衡档没开 HDR，但调色里有泛光（grade.js）：也算开着
       crowd: t.crowd ?? q.crowdDensity ?? 0, enemies: t.enemies ?? baseEnemies };
   }
   function paint() {

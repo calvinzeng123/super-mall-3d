@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { createTuning } from '../src/jimao/tuning.js';
 import { GRADE_PRESETS, GRADE_TIERS, presetWeights, blendPreset, toneCurve, applyCurve, gradeFeatures, createGrade } from '../src/jimao/grade.js';
 
 const srgb = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055);
@@ -126,4 +127,18 @@ test('一帧：低档只有一遍调色上屏；精细档世界画完算遮蔽�
   // 世界没画进离屏图（某条后处理直接上了屏）：不调色，不拿旧图盖住屏幕
   renderer.setRenderTarget(null); assert.equal(g.end(7), false); assert.equal(g.misses, 1);
   g.dispose();
+});
+
+test('性能微调的「光影特效」：均衡档默认算开着（调色里有泛光）；关掉 / 打开都传给调色', () => {
+  const seen = [], grade = { setSamples() {}, setFx(v) { seen.push(v); } }, store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const app = { quality: { tier: 'balanced', hdr: false, maxFps: 45 }, customizeQuality() {} };
+  const tuning = createTuning({ app, ui: null, grade, flow: null, storage });
+  tuning.apply();
+  assert.equal(tuning.current().fx, true);
+  assert.deepEqual(seen, [null], '没调过：跟档位');
+  app.quality = { tier: 'low', hdr: false }; assert.equal(tuning.current().fx, false);
+  store.set('zerohour.tuning.v1', JSON.stringify({ fx: false }));
+  const off = createTuning({ app, ui: null, grade, flow: null, storage }); off.apply();
+  assert.equal(seen.at(-1), false);
 });
