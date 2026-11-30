@@ -3,10 +3,10 @@
   枪械预览台（开发工具，不进构建）：只加载枪和它的贴图，两三秒出图——调贴图、材质、摆位不用每次等整个商场加载。
   用法：在仓库根目录起一个静态服务器（python3 -m http.server 5174），打开
     /scripts/jimao/gun-studio.html?gun=smg&pose=hip&light=dark
-  gun   = rifle（新步枪：原游戏的步枪 + rifle-view.js 换上的 M4A1 和手臂；old=1 看原来那把）| smg（冲锋枪）| launcher（榴弹枪）| pistol（手枪）| knife（刀）| axe（消防斧：近战槽换成斧子）
+  gun   = rifle（新步枪：原游戏的步枪 + rifle-view.js 换上的 M4A1 和手臂；old=1 看原来那把）| smg（冲锋枪）| launcher（榴弹枪）| shotgun（霰弹枪；hands=1 把步枪上那两只手也搬上来，看握得对不对）| pistol（手枪）| knife（刀）| axe（消防斧：近战槽换成斧子）
   pose  = hip（腰射）| ads（开镜）| reload（换弹到一半，t=0–1 指定进度；步枪 empty=1 打空了再换）| sprint（冲刺）| draw / holster（步枪：掏出 / 放下到一半，t 指定）|
           fire（步枪：开一枪后 0.03 秒）| left / right（枪的左、右侧面，整把入画）|
-          close（侧面贴近看机匣，查贴图细节）| top（从上往下）| q（四分之三侧）| swing（刀 / 斧子挥到一半，t=0–1 指定进度）
+          close（侧面贴近看机匣，查贴图细节）| top（从上往下）| q（四分之三侧）| swing（刀 / 斧子挥到一半，t=0–1 指定进度）| pump（霰弹枪：开一枪后拉泵到一半，t 指定）
   light = dark（停电：和游戏里丧尸围城的亮度相当）| day（白天）
   rig   = 0 关掉枪的专用打光（view-light.js），看没有它的时候什么样
   这里的环境光、太阳、半球光是按游戏里的数值近似的（真实效果以游戏里的截图为准）；枪走的是和游戏同一套代码
@@ -62,7 +62,7 @@ const G = {
   actions: { launch: () => true },
 };
 // 步枪：用原游戏真的那把（它自己摆腰射 / 开镜 / 换弹的位置），材质随便给一个（反正要被新模型换掉）
-if (gun === 'rifle') {
+if (gun === 'rifle' || q.get('hands') === '1') {
   const J = await import('/src/jimao/vendor/game.js');
   Object.assign(G, { camera, viewCamera: camera, mats: { get: () => new THREE.MeshStandardMaterial({ color: 0x333333 }) } });
   Object.assign(G.player, { alive: true, speed: 0, eye: new THREE.Vector3() });
@@ -75,6 +75,7 @@ const step = (secs) => { for (let t = 0; t < secs - 1e-9; t += 1 / 60) { arsenal
 if (gun === 'smg') { arsenal.skinSmg(await load('smg45-mobile.glb')); arsenal.grant('smg'); }
 else if (gun === 'rifle' && q.get('old') !== '1') { arsenal.skinRifle(await load('m4a1-mobile.glb'), { textureCap: +(q.get('tex') || 1024), view: q.get('view') ? JSON.parse(q.get('view')) : undefined, keys: q.get('keys') ? JSON.parse(q.get('keys')) : undefined }); arsenal.skinSmg(await load('smg45-mobile.glb')); }
 else if (gun === 'launcher') arsenal.grant('launcher');
+else if (gun === 'shotgun') arsenal.grant('shotgun');
 else if (gun === 'pistol') { arsenal.skinPistol((await load('desert-eagle-mobile.glb')).scene); arsenal.select('pistol', { plain: true }); }
 else if (gun === 'knife') arsenal.select('knife', { plain: true });
 else if (gun === 'axe') { arsenal.setMelee('axe'); arsenal.select('knife', { plain: true }); }
@@ -93,7 +94,9 @@ if (pose === 'reload') {
   if (gun === 'smg') { arsenal.smg.state.ammo = 5; arsenal.reloadNow(); step(arsenal.smg.spec.reload * t); }
   else if (gun === 'launcher') { arsenal.launcher.state.ammo = 0; arsenal.reloadNow(); step(arsenal.launcher.spec.reload * t); }
   else if (gun === 'pistol') { arsenal.pistol.ammo = 5; arsenal.startReload(); step(1.45 * t); }
+  else if (gun === 'shotgun') { const W = arsenal.shotgun.spec; arsenal.shotgun.state.ammo = 3; arsenal.reloadNow(); step(W.reloadIn + W.reloadShell * 3 * t); }
 }
+if (pose === 'pump' && gun === 'shotgun') { pressed.add('fire'); step(1 / 60); step(arsenal.shotgun.spec.pump * +(q.get('t') || 0.45)); }
 if (pose === 'swing') { arsenal.slash(); step((gun === 'axe' ? 0.8 : 0.5) * +(q.get('t') || 0.3)); }
 const root = gun === 'rifle' ? rifle.root : arsenal.roots[gun === 'axe' ? 'knife' : gun];
 // 看侧面 / 俯视 / 特写：把枪从握姿里拿出来，摆到镜头正前方转一个角度

@@ -35,7 +35,7 @@ export { LOBBY_CSS };
 export const COOP = Object.freeze({
   reward: 2, endAfter: 5, cutHold: 0.97, cutReach: 4.5, cutEvery: 0.6, cutWait: 1.5, targetEvery: 0.5, stick: 3, down: 3, shotRange: 30,
   heal: Object.freeze({ max: 80, budget: 110, every: 10, wait: 2.5, ack: 3 }),
-  noise: Object.freeze({ rifle: SIEGE.noise.rifle, pistol: SIEGE.noise.pistol, smg: SIEGE.noise.smg, launcher: SIEGE.noise.launcher, knife: 0, axe: 0 }),
+  noise: Object.freeze({ rifle: SIEGE.noise.rifle, pistol: SIEGE.noise.pistol, smg: SIEGE.noise.smg, launcher: SIEGE.noise.launcher, shotgun: SIEGE.noise.shotgun, knife: 0, axe: 0 }),
 });
 const ROLE_NAME = Object.freeze({ lead: '主角', zhe: '阿哲', lin: '林医生', xu: '小许' });
 const RELAY_GUARD = Symbol('coop-relay');
@@ -170,9 +170,10 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
     // 坐直升机清扫时：从机身中心量（楼顶、楼下的离飞机一百多米；他的人这会儿收起来了，位置不准）
     const ride = director?.riding ? director.vehicleCenter?.() : null;
     for (const [name, v] of Object.entries(msg.x || {})) { try { inputExt.get(name)?.read?.(seat, v); } catch (e) { console.error('[联机] 操作字段出错', name, e); } }
+    const blast = (msg.sh || []).some((sh) => Array.isArray(sh) && WEAPON_CODES[sh[3]] === 'shotgun'); // 他这一包里开过霰弹枪：中了没倒的往后掀一步（和房主自己打的一样）
     for (const h of validateHits(msg.hit, (i) => pool[i], ride || m.pos, ride ? { range: NET.rideRange } : undefined)) {
       h.z.netBy = seat;
-      try { h.z.damage(h.damage, null, null, h.part, 'squad'); } catch (e) { console.error('[联机] 命中出错', e); }
+      try { const dead = h.z.damage(h.damage, null, null, h.part, 'squad') === true; if (blast && !dead && h.z.shove) { const dx = h.z.pos.x - m.pos.x, dz = h.z.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 1; if (d < 14) h.z.shove(dx / d, dz / d, 6); } } catch (e) { console.error('[联机] 命中出错', e); }
       h.z.netBy = null;
     }
     // 他自己回了血（医疗包、止痛药）：次数往前走才认，一次、一段时间里都有上限；倒着的不回
@@ -288,12 +289,14 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
     shotFx(m, from, end, WEAPON_CODES[sh[4]] || m.weapon || 'rifle');
   }
   // 别人开的一枪：弹道、枪口火光、枪口那儿闪一下光、枪声（真人的；按武器换音调；同一个人一帧里连着几发只响一声）、人形往后一顿
-  const SHOT_SOUND = Object.freeze({ rifle: [1, 1], smg: [0.85, 1.18], pistol: [0.8, 1.4], launcher: [1, 0.55] });
+  const SHOT_SOUND = Object.freeze({ rifle: [1, 1], smg: [0.85, 1.18], pistol: [0.8, 1.4], launcher: [1, 0.55], shotgun: [1.15, 0.52] });
   function shotFx(m, from, end, kind) {
     if (kind === 'knife' || kind === 'axe') return;
     const dir = end.clone().sub(from).normalize();
-    if (kind !== 'launcher') G.fx?.tracer?.(from, end, { color: 0xffe0a0, speed: 260, width: 0.025 });
-    G.fx?.muzzleFlash?.(from, dir, { scale: kind === 'pistol' ? 0.38 : kind === 'launcher' ? 0.7 : 0.5 });
+    // 霰弹枪：一把弹丸散开打出去（几条短弹道），枪口焰大一圈
+    if (kind === 'shotgun') { const L = Math.min(18, from.distanceTo(end)); for (let i = 0; i < 4; i++) G.fx?.tracer?.(from, from.clone().addScaledVector(dir, L).add(tmp2.set((Math.random() - 0.5) * 0.16 * L, (Math.random() - 0.5) * 0.16 * L, (Math.random() - 0.5) * 0.16 * L)), { color: 0xffe0a0, speed: 220, width: 0.02 }); }
+    else if (kind !== 'launcher') G.fx?.tracer?.(from, end, { color: 0xffe0a0, speed: 260, width: 0.025 });
+    G.fx?.muzzleFlash?.(from, dir, { scale: kind === 'pistol' ? 0.38 : kind === 'launcher' ? 0.7 : kind === 'shotgun' ? 0.8 : 0.5 });
     G.render?.lightPool?.flash?.(from, 0xffc080, 12, 6, 0.04);
     const now = G.time?.t || 0, [gain, pitch] = SHOT_SOUND[kind] || SHOT_SOUND.rifle;
     // 只有真人的枪声（电脑队友单人时就不出声，两边一样）

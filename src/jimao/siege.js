@@ -66,7 +66,7 @@ export const SIEGE = Object.freeze({
   // 一层守点：撬开通往地下的卷帘要 seconds 秒；隔 every 秒从三个方向之一来 each 只
   holdout: Object.freeze({ seconds: 40, every: 6, each: 4 }),
   // axe：消防斧砍中一只、没砍死的动静（只惊动 axeHear 米内的）；一斧砍倒和刀一样没声——潜行时悄悄放倒挡路的行尸不会惊动旁边的
-  noise: Object.freeze({ rifle: 7, pistol: 5, smg: 2.5, launcher: 30, grenade: 45, switch: 70, pry: 40, panel: 25, spray: 20, card: 10, flare: 100, decay: 6, quiet: 1.5, horde: 100, after: 35, cooldown: 14, hear: 26, axe: 6, axeHear: 4 }),
+  noise: Object.freeze({ rifle: 7, pistol: 5, smg: 2.5, launcher: 30, shotgun: 12, grenade: 45, switch: 70, pry: 40, panel: 25, spray: 20, card: 10, flare: 100, decay: 6, quiet: 1.5, horde: 100, after: 35, cooldown: 14, hear: 26, axe: 6, axeHear: 4 }),
   ambient: Object.freeze({ mall: 9, tower: 6, roof: 4, every: 0.9, near: 12, far: 30, drop: 58 }),
   // 爬楼（电梯只到第一道关那层，再往上一层层走楼梯）：每层自己一群——走廊 corridor 只、楼梯口 landing 只、住户家里 flats 只（只放走得出来的户），关卡那层多 gate 只。
   // 人到了这层才摆满（离人 near 米外、看不见的地方），上一层先摆几只（ahead）；北区的楼层小（电梯厅十来米），上一层整层先摆好（aheadFull）。

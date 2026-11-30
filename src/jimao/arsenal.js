@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { SMG, createSmg } from './smg.js';
 import { LAUNCHER, createLauncher } from './launcher.js';
+import { createShotgun, wireShotgun } from './shotgun.js';
 import { createRifleView, rifleTextureCap } from './rifle-view.js';
 import { createReloadFeel } from './reload-feel.js';
 import { createPistolSkin, scrubMarkings as scrubPistolMarkings, addSightDots } from './skins/pistol-skin.js';
@@ -45,12 +46,12 @@ export const SWAP = Object.freeze({ lower: 0.17 });
 /** 推搡：出刀的同时把贴身的敌人推开。reach 米内、身前（夹角余弦 > cos）的都算；power 是推开的速度（米 / 秒，持续 0.22 秒） */
 export const SHOVE = Object.freeze({ reach: 2.1, cos: 0.3, power: 7 });
 // 掏出来的动画各多长（秒）；quick 是近战键那种「马上要用」的快掏，不带花样
-export const DRAW = Object.freeze({ rifle: 0.46, pistol: 0.64, knife: 0.58, smg: 0.42, launcher: 0.55, quick: 0.13 });
+export const DRAW = Object.freeze({ rifle: 0.46, pistol: 0.64, knife: 0.58, smg: 0.42, launcher: 0.55, shotgun: 0.5, quick: 0.13 });
 export const SLOTS = Object.freeze(['rifle', 'pistol', 'knife']);
 /** 捡到冲锋枪以后的顺序（数字键 4；滚轮、手机上的换枪键按这个顺序轮） */
 export const SLOTS_SMG = Object.freeze(['rifle', 'smg', 'pistol', 'knife']);
-/** 所有可能的槽位（榴弹枪：数字键 5，排在冲锋枪后面） */
-export const SLOTS_ALL = Object.freeze(['rifle', 'smg', 'launcher', 'pistol', 'knife']);
+/** 所有可能的槽位（榴弹枪：数字键 5，排在冲锋枪后面；霰弹枪：数字键 6，排在榴弹枪后面） */
+export const SLOTS_ALL = Object.freeze(['rifle', 'smg', 'launcher', 'shotgun', 'pistol', 'knife']);
 /** 步枪握把在枪模型里的位置（原游戏的 grip）：手枪、刀的握把都摆在这里，手才握得上 */
 const GRIP = Object.freeze([0, -0.1, 0.073]);
 const GRIP_TILT = -0.3; // 握把往前倾的角度（弧度）：步枪握把大约这么斜
@@ -437,6 +438,8 @@ export function createArsenal(G, { camera, layer = 0, ui = null }) {
   // 榴弹枪（launcher.js）：手搭的模型，步枪上的两只手原样搬过去
   const gl = createLauncher(G, { camera, layer, cloneHand, defer: true }), L = gl.state; later.add(() => gl.prepare());
   let hasSmg = false, hasGl = false;
+  // 霰弹枪（shotgun.js）：和榴弹枪一样手搭的模型；这一局拿到了没有记在 sgOwn.has（读数、给枪、重置都在 wireShotgun 里接）
+  const sg = createShotgun(G, { camera, layer, cloneHand, defer: true }), sgOwn = { has: false }; later.add(() => sg.prepare());
   // 换弹的分量（reload-feel.js）：弹匣拔出 / 拍进、拉机柄那几下枪身一顶、镜头一磕
   const feel = createReloadFeel(G);
   // 新步枪：M4A1 模型（m4Gltf）和冲锋枪模型（借它的手臂，smgGltf）都到了才换上
@@ -450,8 +453,8 @@ export function createArsenal(G, { camera, layer = 0, ui = null }) {
   }
   // 这一局还没拿到的枪（丧尸围城开局只有刀：手枪要捡、步枪在武器柜里）。lock(['rifle', 'pistol']) 以后换不过去，unlock 了才行
   const denied = new Set();
-  const slots = () => (hasGl ? SLOTS_ALL.filter((s) => s !== 'smg' || (hasSmg && smg.ready)) : hasSmg && smg.ready ? SLOTS_SMG : SLOTS).filter((s) => !denied.has(s));
-  const rootOf = (slot) => (slot === 'pistol' ? pistolRoot : slot === 'knife' ? knifeRoot : slot === 'smg' ? smg.root : slot === 'launcher' ? gl.root : rifleVm);
+  const slots = () => SLOTS_ALL.filter((s) => (s !== 'smg' || (hasSmg && smg.ready)) && (s !== 'launcher' || hasGl) && (s !== 'shotgun' || sgOwn.has) && !denied.has(s));
+  const rootOf = (slot) => (slot === 'pistol' ? pistolRoot : slot === 'knife' ? knifeRoot : slot === 'smg' ? smg.root : slot === 'launcher' ? gl.root : slot === 'shotgun' ? sg.root : rifleVm);
   const rand = () => (G.rng?.fork ? Math.random() : Math.random());
 
   function muzzleWorld(out = new THREE.Vector3()) { pBody.updateWorldMatrix(true, false); return out.set(...fit.muzzle).applyMatrix4(pBody.matrixWorld); }
@@ -573,15 +576,18 @@ export function createArsenal(G, { camera, layer = 0, ui = null }) {
     paintBtn();
     G.events?.emit?.('weapon:switch', { to: S.cur, from: S.prev });
   }
-  const DIGIT = { Digit1: 'rifle', Digit2: 'pistol', Digit3: 'knife', Digit4: 'smg', Digit5: 'launcher' };
+  const DIGIT = { Digit1: 'rifle', Digit2: 'pistol', Digit3: 'knife', Digit4: 'smg', Digit5: 'launcher', Digit6: 'shotgun' };
   const onKey = (e) => {
     if (e.repeat || G.game?.state !== 'playing') return;
-    if (DIGIT[e.code]) select(DIGIT[e.code]); else if (e.code === 'KeyQ') select(S.prev === S.cur ? 'pistol' : S.prev);
+    // 霰弹枪的键可以改（keybinds.js 的「霰弹枪」：按键表里记成动作 shotgun）；没有按键表（测试）就是数字键 6
+    const map = G.input?.keyMap, bound = !!map && Object.values(map).includes('shotgun');
+    if (map?.[e.code] === 'shotgun') select('shotgun');
+    else if (DIGIT[e.code] && !(bound && DIGIT[e.code] === 'shotgun')) select(DIGIT[e.code]); else if (e.code === 'KeyQ') select(S.prev === S.cur ? 'pistol' : S.prev);
   };
   const onWheel = (e) => { if (G.game?.state !== 'playing' || Math.abs(e.deltaY) < 1) return; const L = slots(), i = L.indexOf(S.next || S.cur); select(L[(i + (e.deltaY > 0 ? 1 : L.length - 1)) % L.length]); };
   if (typeof addEventListener === 'function') { addEventListener('keydown', onKey); addEventListener('wheel', onWheel, { passive: true }); }
   let btn = null;
-  const GUN_LABEL = { rifle: '步枪', smg: '冲锋枪', launcher: '榴弹枪', pistol: '手枪' };
+  const GUN_LABEL = { rifle: '步枪', smg: '冲锋枪', launcher: '榴弹枪', shotgun: '霰弹枪', pistol: '手枪' };
   /** 手机上的换枪键换到哪把：几把枪轮着来（刀走近战键） */
   const nextGun = () => { const L = slots().filter((s) => s !== 'knife'), i = L.indexOf(S.next || S.cur); return L[(i + 1) % L.length] || 'rifle'; };
   function paintBtn() { if (btn) btn.querySelector('span').textContent = GUN_LABEL[nextGun()]; }
@@ -793,6 +799,7 @@ export function createArsenal(G, { camera, layer = 0, ui = null }) {
       updatePistol(dt, S.cur === 'pistol', busy);
       smg.update(dt, S.cur === 'smg', busy);
       gl.update(dt, S.cur === 'launcher', busy);
+      sg.update(dt, S.cur === 'shotgun', busy);
       updateKnife(dt, S.cur === 'knife', busy);
       // 放下去的量（切枪、翻越）：加在当前这把的模型上
       // 掏的时候 S.drop 已经是缓动过的（先快后慢地上来）；放下、翻越是线性的，这里再缓动
@@ -916,6 +923,7 @@ export function createArsenal(G, { camera, layer = 0, ui = null }) {
       btn?.remove();
     },
   };
+  wireShotgun(proxy, sg, { cur: () => S.cur, switching: () => !!S.phase, select, repaint: paintBtn, own: sgOwn });
   return proxy;
 }
 

@@ -6,8 +6,10 @@ export const KEYS_KEY = 'yunlan.jimao.keys.v1';
 export const KEY_ACTIONS = Object.freeze([
   ['forward', '前进'], ['back', '后退'], ['left', '左移'], ['right', '右移'],
   ['jump', '跳跃'], ['sprint', '冲刺'], ['crouch', '蹲下'], ['reload', '换弹'],
-  ['interact', '交互'], ['melee', '近战'], ['fire', '开火（键盘）'],
+  ['interact', '交互'], ['melee', '近战'], ['fire', '开火（键盘）'], ['shotgun', '霰弹枪'],
 ]);
+/** 我们自己加的动作的默认键（原游戏的按键表里没有）：霰弹枪——数字键 6（别的枪的数字键是写死的，见 arsenal.js） */
+export const EXTRA_KEYS = Object.freeze({ Digit6: 'shotgun' });
 const ACTIONS = new Set(KEY_ACTIONS.map(([a]) => a));
 const LOCKED = new Set(['Escape']);
 
@@ -54,6 +56,7 @@ export const keysFor = (map, action) => Object.keys(map).filter((c) => map[c] ==
 export function createKeybinds(G, { storage = globalThis.localStorage, onClose = null } = {}) {
   const live = G.input?.keyMap;
   if (!live) return { open() {}, reset() {}, dispose() {}, available: false };
+  for (const [code, a] of Object.entries(EXTRA_KEYS)) if (!live[code] && !Object.values(live).includes(a)) live[code] = a;
   const base = { ...live };
   let keys;
   try { keys = normalizeKeys(JSON.parse(storage?.getItem(KEYS_KEY) || 'null')); } catch { keys = {}; }
