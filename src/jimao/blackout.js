@@ -22,14 +22,36 @@ import { MEM } from '../render/device.js';
  *   down / up：变暗、变亮各用几秒（挡到墙上很快收，移开慢慢放，像眼睛）；turn：镜头一下子转过这么多弧度就不等下一次，马上再探
  *   （猛一转身脸贴着墙，不然要白一下才暗下来）。
  */
+/**
+ * 手电投影（L4D 那种「丧尸的长影子被你的手电甩到墙上」）：只在均衡 / 精细 / 极致档、并且阴影开着时投。
+ * size：各档阴影图边长（流畅档 0 = 不投）；every：几帧重画一次（均衡档隔一帧，影子慢一帧看不出来，省一半）。
+ * near / far：投影相机只罩手电前面 0.3~28 米（灯本身照 58 米，但二十几米外影子已经糊在雾里；罩得越紧深度精度越好，不长「影子粉刺」）。
+ * bias / normalBias / radius：深度偏移、沿法线偏移（米）、软阴影的模糊半径。
+ * big：投影只画「人和物件」——世界本身是按层、按材质合并好的大批次（一批几十万顶点），每帧在手电的投影里重画一遍太贵；
+ *   而且手电几乎就在眼睛上，墙、楼板的影子都落在墙后面，眼睛本来就看不见。顶点数超过 verts 或者包围球半径超过 radius 米的网格不投手电的影子
+ *   （它们照样接收影子；太阳的阴影图要重画的那一帧，它们照常投）。
+ */
+export const TORCH_SHADOW = Object.freeze({
+  size: Object.freeze({ low: 0, balanced: 512, high: 1024, ultra: 2048 }), every: Object.freeze({ balanced: 2, high: 1, ultra: 1 }),
+  near: 0.3, far: 28, bias: -0.0006, normalBias: 0.03, radius: 2.5,
+  big: Object.freeze({ verts: 24000, radius: 9 }),
+});
+/** 这一档手电投不投影、阴影图多大（0 = 不投）。shadows：阴影开关（性能微调里能单独关）。纯函数 */
+export function torchShadowSize(tier, shadows = true, S = TORCH_SHADOW) {
+  return shadows ? (S.size[tier] | 0) : 0;
+}
+
 export const BLACKOUT = Object.freeze({
-  glow: 0.11, power: 0, hemi: 1, room: 0.9, sun: 0.6, exposure: 1.1, // power：灯具、招牌、LED 屏的供电（materials.setPower）
+  // 第十一轮：均匀的补光再压一截（hemi 1 → 0.55、room 0.9 → 0.55、glow 0.11 → 0.085）——以前每个角落一样灰，像开着一层看不见的灯；
+  // 现在暗处是真的暗，亮的地方靠手电、队友的手电和沿路的应急灯（emergency-lights.js）。手电照着的丧尸、路线指引不受影响（都是自己发光 / 被手电照亮）
+  glow: 0.085, power: 0, hemi: 0.55, room: 0.55, sun: 0.6, exposure: 1.1, // power：灯具、招牌、LED 屏的供电（materials.setPower）
   fog: Object.freeze({ near: 5, far: 62, color: 0x06080b, openNear: 60, openFar: 900 }), // open*：坐上直升机 / 到了室外，雾退远（不然从天上什么都看不见）
   // 手电的衰减故意比真实的慢（decay 1，不是平方反比）：二三十米外还照得见人影；贴着墙的过曝交给 adapt 收。
   // 颜色是偏中性略冷的白（常见的强光 LED 手电那样）：血、皮肤在暖黄光下会糊成一片土色，在中性白下红是红、灰是灰
   torch: Object.freeze({ power: 7, distance: 58, angle: 0.74, penumbra: 0.12, decay: 1, color: 0xf1f4ff, sway: 0.35, plain: Object.freeze({ angle: 0.62, penumbra: 0.8 }),
-    beam: Object.freeze({ core: 0.34, spill: 0.28, ring: 0.08, warm: 0.07, size: 128 }), // 泛光不能太暗：两边的丧尸要在泛光里认得出来
-    adapt: Object.freeze({ ref: 5, k: 0.9, min: 0.07, every: 0.12, spread: 0.2, down: 0.06, up: 0.45, turn: 0.12 }) }),
+    beam: Object.freeze({ core: 0.34, hot: 0.4, spill: 0.28, ring: 0.1, gap: 0.3, warm: 0.08, cool: 0.05, size: 128 }), // 泛光不能太暗：两边的丧尸要在泛光里认得出来；hot：芯里那个小热点占几成、gap：环外暗缝深几成、cool：热点偏冷多少
+    adapt: Object.freeze({ ref: 5, k: 0.9, min: 0.07, every: 0.12, spread: 0.2, down: 0.06, up: 0.45, turn: 0.12 }),
+    shadow: TORCH_SHADOW }),
   flicker: Object.freeze({ every: [7, 19], dip: 0.45, time: 0.5 }),
 });
 
@@ -66,6 +88,22 @@ export function patchTorchSpecular(chunks = THREE.ShaderChunk, cap = TORCH_SPEC_
 }
 patchTorchSpecular();
 
+/**
+ * 光罩只看横竖两个方向、不看深度：three 判「在不在光罩里」连投影深度也算（xyz 都在 0–1 里），比投影相机近平面还近、比远平面还远的地方光罩就失效，
+ * 那一截光锥变成一片均匀死白（贴着墙照的那个「大白圆贴纸」就是这么来的）。手电要投影时投影相机必须罩得紧（近 0.3、远 28 米，深度精度才够），
+ * 所以把判断改成只看 xy（点在灯前面：w > 0）。只动挂了光罩的那一段（NUM_SPOT_LIGHT_MAPS > 0 才编进去），漫游、零点突围编出来的着色器不变。
+ */
+export function patchTorchCookieDepth(chunks = THREE.ShaderChunk) {
+  const key = 'lights_fragment_begin', src = chunks?.[key];
+  if (typeof src !== 'string') return false;
+  if (src.includes('siegeCookieXY')) return true;
+  const from = 'inSpotLightMap = all( lessThan( abs( spotLightCoord * 2. - 1. ), vec3( 1.0 ) ) );';
+  if (!src.includes(from)) return false;
+  chunks[key] = src.replace(from, 'inSpotLightMap = all( lessThan( abs( spotLightCoord.xy * 2. - 1. ), vec2( 1.0 ) ) ) && vSpotLightCoord[ i ].w > 0.0; // siegeCookieXY');
+  return true;
+}
+export const COOKIE_XY = patchTorchCookieDepth();
+
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -80,20 +118,25 @@ export function torchAt(d, T = BLACKOUT.torch) {
 
 /**
  * 光罩上离中心 r（0 = 正中，1 = 光锥外沿）处的亮度和颜色 [r, g, b]（0–1）。纯函数。
- * 芯：中间一团接近 1、往外柔和地掉下去；芯边上一道很淡的亮环（反光杯的边）；泛光：芯外一圈平台，往外沿慢慢收到 0，略偏暖。
- * a：方位角（弧度），给泛光加一点点不均匀——真手电的光斑从来不是完美的圆。
+ * 真手电贴墙照出来不是一个平顶的白圆：
+ *   芯 = 一个很小的热点（LED 本身的像）+ 一圈往外慢慢掉下去的「肩」（不是平台）——近墙时整块不会一起顶到白；
+ *   芯的边上一道淡亮环（反光杯的边），环外一圈略暗的缝，然后是泛光平台，平台上有极淡的同心纹和不匀，往外沿慢慢收到 0；
+ *   颜色：芯偏冷白，环带一点黄（反光杯的色差），泛光偏暖。
+ * a：方位角（弧度），给泛光加一点点不匀——真手电的光斑从来不是完美的圆。
  */
 export function beamAt(r, a = 0, P = BLACKOUT.torch.beam) {
   if (!(r >= 0) || r >= 1) return [0, 0, 0];
-  const c = P.core, core = Math.exp(-((r / (c * 0.78)) ** 2.4));
-  const ring = P.ring * Math.exp(-(((r - c * 1.05) / (c * 0.16)) ** 2));
+  const c = P.core, hot = Math.exp(-((r / (c * 0.3)) ** 2)), shoulder = Math.exp(-((r / (c * 0.82)) ** 1.8));
+  const core = (1 - P.hot) * shoulder + P.hot * hot;
+  const ring = P.ring * Math.exp(-(((r - c * 1.05) / (c * 0.15)) ** 2));
+  const gap = 1 - P.gap * Math.exp(-(((r - c * 1.38) / (c * 0.2)) ** 2));
   const edge = 1 - smooth(0.62, 0.98, r);
-  const wob = 1 + 0.05 * Math.sin(a * 3 + 0.7) + 0.03 * Math.sin(a * 7 + 2.1) + 0.025 * Math.sin(r * 31); // 泛光里极淡的不匀和同心纹
-  const spill = P.spill * edge * wob * smooth(0, c * 0.9, r);
+  const wob = 1 + 0.06 * Math.sin(a * 3 + 0.7) + 0.035 * Math.sin(a * 7 + 2.1) + 0.03 * Math.sin(r * 31) + 0.02 * Math.sin(r * 57 + a * 2); // 泛光里极淡的不匀和同心纹
+  const spill = P.spill * edge * wob * gap * smooth(0, c * 0.9, r);
   const v = Math.min(1, core + ring + spill * (1 - core));
-  // 越往外越偏暖（LED 泛光边上那圈淡黄）；芯保持中性
-  const w = P.warm * smooth(c * 0.6, 1, r);
-  return [v, v * (1 - w * 0.35), v * (1 - w)];
+  // 越往外越偏暖（LED 泛光边上那圈淡黄）；芯略偏冷；亮环带一点黄
+  const w = P.warm * smooth(c * 0.6, 1, r), cool = P.cool * hot, y = ring / Math.max(1e-6, v) * 0.5;
+  return [v * (1 - cool * 0.6), v * (1 - w * 0.35) * (1 - cool * 0.2), v * (1 - w) * (1 - y)];
 }
 
 /** 这一档内存挂多大的光罩（边长像素，0 = 不挂）：省内存档不挂，其余 128²（线性、不要 mipmap，64 KB）。读的是传进来的 MEM。纯函数 */
@@ -143,7 +186,16 @@ export function createBlackout({ app, scene, camera, viewLayer = 0, rng = Math.r
   // 手电：挂在镜头上，稍微偏右下（握枪那只手的位置），光锥指向镜头前方
   const light = new THREE.SpotLight(T.color, 0, T.distance, T.angle, T.penumbra, T.decay);
   light.name = 'siege-torch'; light.castShadow = false;
-  light.position.set(0.16, -0.14, 0.05); light.target.position.set(0.02, -0.02, -6);
+  // 灯在右肩下一点（以前 0.16 / -0.14）：离眼睛再远几厘米，丧尸的影子才从它身后错出来一圈，不是整个藏在它自己背后
+  light.position.set(0.2, -0.18, 0.02); light.target.position.set(0.02, -0.02, -6);
+  // 投影（见 TORCH_SHADOW）：阴影图不跟着渲染器的「每次都重画」走，这里自己决定哪一帧重画
+  const SH = T.shadow || TORCH_SHADOW;
+  light.shadow.autoUpdate = false; light.shadow.bias = SH.bias; light.shadow.normalBias = SH.normalBias; light.shadow.radius = SH.radius;
+  let shadowSize = 0, shadowFrame = 0;
+  { // 投影时投影相机只罩到 far 米（灯的照程是 58 米；three 默认拿照程当远平面）
+    const base = light.shadow.updateMatrices.bind(light.shadow);
+    light.shadow.updateMatrices = (l) => { const d = l.distance; if (shadowSize) l.distance = SH.far; try { base(l); } finally { l.distance = d; } };
+  }
   // 光罩：聚光芯 + 泛光（见文件头）。128² 的线性图，不要 mipmap（光斑很柔，放大缩小都看不出），64 KB
   // 省内存档（低画质手机）不挂光罩：多一张图、每个被照亮的像素多一次采样都不要；光锥边缘改回软的（plain），近处收光照样有
   let cookie = null, beamNow = -1;
@@ -164,6 +216,33 @@ export function createBlackout({ app, scene, camera, viewLayer = 0, rng = Math.r
   // 整个光锥一片均匀死白。近平面拉到几厘米（不投影，这个相机只拿来算光罩坐标，不影响别的）
   light.shadow.camera.near = 0.03;
   beam();
+  // 手电投影：这一档的阴影图多大（流畅档、阴影关着：0）。换了就重建；开着的时候近平面拉回 0.3（光罩改成只看 xy，近处照样有效）
+  const tierOf = () => app.ctx?.quality?.tier ?? app.quality?.tier ?? null;
+  function shadowSync() {
+    const r = env?.renderer, want = enabled && r?.shadowMap?.enabled ? torchShadowSize(tierOf(), true, SH) : 0;
+    if (want === shadowSize) return;
+    shadowSize = want; light.castShadow = want > 0;
+    light.shadow.map?.dispose(); light.shadow.map = null;
+    if (want) light.shadow.mapSize.set(want, want);
+    light.shadow.camera.near = want ? SH.near : 0.03; light.shadow.camera.far = want ? SH.far : T.distance;
+    light.shadow.camera.updateProjectionMatrix(); light.shadow.needsUpdate = !!want;
+  }
+  // 不投手电影子的大网格（世界的合并批次）：两秒重找一次（换层时内装是现搭的）
+  const bigMemo = new WeakMap(); let bigList = [], bigT = 0;
+  function isBig(o) {
+    const g = o.geometry; if (!g) return false;
+    let v = bigMemo.get(g);
+    if (v === undefined) {
+      const n = g.index ? g.index.count : g.attributes?.position?.count || 0;
+      if (!g.boundingSphere) { try { g.computeBoundingSphere(); } catch { /* 没有顶点 */ } }
+      v = { n, r: g.boundingSphere?.radius || 0 }; bigMemo.set(g, v);
+    }
+    const n = v.n * (o.isInstancedMesh ? o.count : 1);
+    return n > SH.big.verts || (!o.isInstancedMesh && !o.isSkinnedMesh && v.r > SH.big.radius);
+  }
+  // 别的投影灯（太阳、住宅套房里投影的筒灯）：手电每帧要求重画阴影时它们不跟着重画，只在有人要求时画
+  let others = [];
+  function scanBig() { bigList = []; others = []; scene.traverse((o) => { if (o.isMesh && o.castShadow && isBig(o)) bigList.push(o); else if (o.isLight && o.castShadow && o !== light && o.shadow) others.push(o); }); }
   void viewLayer; // 手电不照枪那一层：离光源只有三四十厘米，手和枪会一片死白；枪靠环境反射和枪口火光
   camera.add(light); camera.add(light.target);
   const wasNight = !!app.state?.night;
@@ -226,10 +305,31 @@ export function createBlackout({ app, scene, camera, viewLayer = 0, rng = Math.r
     light.target.position.x = 0.02 + Math.sin(t * 1.3) * 0.02 * T.sway;
     light.target.position.y = -0.02 + Math.sin(t * 1.9 + 1) * 0.015 * T.sway;
     light.visible = level > 0.01;
+    shadowSync();
+    if (shadowSize) { bigT -= dt; if (bigT <= 0) { bigT = 2; scanBig(); } } else if (bigList.length) bigList = [];
   }
 
-  /** 画这一帧之前：把补光、环境反射、月光、曝光压下去，雾拉近。返回还原函数（画完马上调）。 */
-  function begin() {
+  /**
+   * 这一帧的阴影图：渲染器的阴影是「有人要求才重画」（shadowMap.autoUpdate = false，漫游里只有楼层挪动、换视角时才要求）。
+   * 手电要每帧（均衡档隔帧）重画自己那张，但不能顺带把太阳那张 4096² 的也每帧重画：太阳那张改成只在有人要求时画。
+   * 只画手电那张的帧里，世界的大批次不投影（见 TORCH_SHADOW.big）。返回还原函数。
+   */
+  function shadowBegin() {
+    const r = env?.renderer, sm = r?.shadowMap, sun = env?.sun;
+    if (!shadowSize || !light.visible || !sm?.enabled) return null;
+    const asked = !!sm.needsUpdate, held = sun?.shadow && !others.includes(sun) ? [sun, ...others] : others, keepAuto = held.map((l) => l.shadow.autoUpdate);
+    for (const l of held) { l.shadow.autoUpdate = false; if (asked) l.shadow.needsUpdate = true; }
+    const due = shadowFrame++ % Math.max(1, SH.every[tierOf()] || 1) === 0;
+    let off = null;
+    if (due) {
+      light.shadow.needsUpdate = true; sm.needsUpdate = true;
+      if (!asked) { off = bigList.filter((o) => o.castShadow); for (const o of off) o.castShadow = false; }
+    }
+    return () => { if (off) for (const o of off) o.castShadow = true; held.forEach((l, i) => { l.shadow.autoUpdate = keepAuto[i]; }); };
+  }
+
+  /** 画这一帧之前：把补光、环境反射、月光、曝光压下去，雾拉近。返回还原函数（画完马上调）。view：画枪那一层（不碰阴影图：枪那一层不画阴影，也别把隔帧的节拍数乱） */
+  function begin({ view = false } = {}) {
     if (!(level > 0) || !env) return null;
     const { hemi, sun } = env, renderer = env.renderer, fog = scene.fog;
     const keep = [hemi.intensity, sun.intensity, scene.environmentIntensity, renderer.toneMappingExposure, fog?.near, fog?.far];
@@ -237,17 +337,21 @@ export function createBlackout({ app, scene, camera, viewLayer = 0, rng = Math.r
     hemi.intensity *= lerp(1, B.hemi, level); sun.intensity *= lerp(1, B.sun, level);
     scene.environmentIntensity *= lerp(1, B.room, level); renderer.toneMappingExposure *= lerp(1, B.exposure, level);
     if (fog) { fog.near = lerp(fog.near, lerp(B.fog.near, B.fog.openNear, open), level); fog.far = lerp(fog.far, lerp(B.fog.far, B.fog.openFar, open), level); fog.color.lerp(fogColor, level); }
+    const shadowUndo = view ? null : shadowBegin();
     return () => {
       [hemi.intensity, sun.intensity, scene.environmentIntensity, renderer.toneMappingExposure] = keep;
       if (fog) { fog.near = keep[4]; fog.far = keep[5]; fog.color.copy(keepFog); }
+      shadowUndo?.();
     };
   }
 
   return {
     get enabled() { return enabled; }, set enabled(v) { setEnabled(v); },
     get level() { return level; }, get gain() { return gain; }, get near() { return near; }, light, update, begin,
+    /** 手电阴影图现在多大（0 = 不投）；不投手电影子的大网格有几个（调试、实拍用） */
+    get shadowSize() { return shadowSize; }, get bigCasters() { return bigList.length; },
     /** 人在室外 / 直升机上（0–1）：雾退远 */
     set open(v) { openTarget = Math.max(0, Math.min(1, +v || 0)); }, get open() { return open; },
-    dispose() { setEnabled(false); if (mats && glowNow >= 0) { mats.power = 1; mats.setNight(env?.night ?? 0); } light.removeFromParent(); light.target.removeFromParent(); light.map = null; cookie?.dispose(); light.dispose(); },
+    dispose() { setEnabled(false); light.shadow.map?.dispose(); light.shadow.map = null; if (mats && glowNow >= 0) { mats.power = 1; mats.setNight(env?.night ?? 0); } light.removeFromParent(); light.target.removeFromParent(); light.map = null; cookie?.dispose(); light.dispose(); },
   };
 }

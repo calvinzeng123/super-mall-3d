@@ -71,17 +71,18 @@ test('供电：灯具、招牌、LED 屏在断电时都暗下去，恢复供电�
   mats.setPower(7); assert.equal(mats.power, 1); mats.setPower(-1); assert.equal(mats.power, 0);
 });
 
-test('光罩：正中最亮、芯外是一圈暗得多的泛光、到光锥外沿收到 0；泛光略偏暖，芯是中性白', () => {
-  const P = BLACKOUT.torch.beam, at = (r) => beamAt(r)[0];
+test('光罩：正中一个小热点、往外是渐渐掉下去的肩（不是平顶的白圆）、芯外一圈暗得多的泛光、到光锥外沿收到 0；泛光略偏暖，热点略偏冷', () => {
+  const P = BLACKOUT.torch.beam, at = (r) => Math.max(...beamAt(r)); // 亮度看最亮的那个通道（热点偏冷，红通道略低）
   assert.ok(at(0) > 0.97, `正中 ${at(0)}`);
   const spill = at(0.55); assert.ok(spill > P.spill * 0.6 && spill < P.spill * 1.5, `泛光 ${spill.toFixed(3)}`);
-  assert.ok(at(P.core * 0.5) > 0.6, '芯里面还很亮');
+  assert.ok(at(P.core * 0.5) > 0.4 && at(P.core * 0.5) < 0.75, `芯里面还亮，但不是平顶：${at(P.core * 0.5).toFixed(2)}`);
+  assert.ok(at(P.core * 0.25) < 0.9 && at(P.core * 0.25) > at(P.core * 0.5), '热点很小、往外一直在掉');
   assert.ok(at(0.97) < 0.03 && at(1) === 0 && at(1.2) === 0, '外沿收到 0');
   for (let r = 0.65; r < 0.98; r += 0.05) assert.ok(at(r) >= at(r + 0.05) - 1e-6, `${r.toFixed(2)} 往外越来越暗`);
-  const [r0, , b0] = beamAt(0), [r1, , b1] = beamAt(0.7); assert.ok(Math.abs(r0 - b0) < 0.02, '芯是中性白'); assert.ok(b1 < r1, '泛光偏暖');
+  const [r0, , b0] = beamAt(0), [r1, , b1] = beamAt(0.7); assert.ok(b0 >= r0 && b0 - r0 < 0.06, '热点略偏冷（LED）'); assert.ok(b1 < r1, '泛光偏暖');
   const c = beamCookie(32); assert.equal(c.size, 32); assert.equal(c.data.length, 32 * 32 * 4);
   const px = (x, y) => c.data[(y * 32 + x) * 4];
-  assert.ok(px(16, 16) > 240 && px(0, 0) === 0 && px(31, 16) < 10, '中间亮、角上黑');
+  assert.ok(px(16, 16) > 200 && px(0, 0) === 0 && px(31, 16) < 10, '中间亮、角上黑');
 });
 
 test('近处收光：越近收得越多（但墙上照度仍随距离单调）、ref 米以外不收；几条射线取最亮的那块', () => {
