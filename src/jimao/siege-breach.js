@@ -188,7 +188,6 @@ export function createBreaches(G, { nav, scene, client = () => false, B = BREACH
   }
   function dust(b, at, metal) {
     for (let i = 0; i < 4; i++) G?.fx?.smoke?.(v.set(at.x + (Math.random() - 0.5) * 0.6, at.y + (Math.random() - 0.3) * 0.8, at.z + (Math.random() - 0.5) * 0.6).clone(), { size: 0.35, life: 0.8, color: metal ? 0x8c8f94 : 0xb89a72, rise: 0.4 });
-    G?.events?.emit?.('impact', { point: at.clone(), normal: new THREE.Vector3(Math.sin(b.group.rotation.y), 0, Math.cos(b.group.rotation.y)), surface: metal ? 'metal' : 'wood' });
   }
   /** 扣血（房主 / 单人）。how：'shotgun' / 'shell' / 'axe' / 'net'。返回扣了多少 */
   function damage(b, dmg, how, dir = null, at = null) {
@@ -229,6 +228,16 @@ export function createBreaches(G, { nav, scene, client = () => false, B = BREACH
     const b = get(id); if (!b || b.broken || !Number.isFinite(dmg)) return 0;
     if (who && segPoint(b, who.x, who.z).d > B.net.reach) return 0;
     return damage(b, Math.max(0, Math.min(dmg, B.net.max)), 'net');
+  }
+
+  // 子弹、弹丸打在障碍上的弹孔：原游戏按命中点在「墙」上贴弹孔，门轰开以后那一片弹孔就悬在半空。打在关着的障碍上的命中不往下传（木屑、火星由 dust 自己出）
+  const emit0 = G?.events?.emit;
+  if (emit0 && !G.events.__breach) {
+    G.events.__breach = true;
+    G.events.emit = function (n, e) {
+      if (n === 'impact' && e?.point && !e.enemy && list.some((b) => !b.broken && Math.abs(e.point.y - b.y - b.h / 2) < b.h / 2 + 0.3 && segPoint(b, e.point.x, e.point.z).d < 0.12)) return undefined;
+      return emit0.call(this, n, e);
+    };
   }
 
   // ---- 听枪声、炸点、斧子 ----

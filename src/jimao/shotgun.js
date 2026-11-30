@@ -17,8 +17,8 @@ import { buildS12, createS12Materials, S12 } from './skins/shotgun-skin.js';
 export const SHOTGUN = Object.freeze({ name: 'S12 霰弹枪', tube: 6, reserve: 18, reserveMax: 36, pickup: 6, share: 0.1,
   pellets: 8, damage: 34, near: 8, far: 18, minK: 0.14, range: 30, spreadHip: 0.078, spreadAds: 0.054,
   pump: 0.62, reloadIn: 0.36, reloadShell: 0.46, reloadOut: 0.3, rack: 0.5, adsRate: 5.2, push: 9, pushPer: 0.34, recoil: 0.05, noise: 12 });
-/** 腰射 / 开镜时模型原点在镜头前的位置；muzzle：枪口；eject：抛壳口（右侧）；port：装弹口外面那一点（霰弹从这儿往前上方推进去） */
-export const SHOTGUN_VIEW = Object.freeze({ hip: Object.freeze([0.132, -0.118, -0.4]), ads: Object.freeze([0, -S12.sightY, -0.42]),
+/** 腰射 / 开镜时模型原点在镜头前的位置（开镜：脸贴着枪托，托底在眼睛后面一点——以前机匣在眼前 0.42 米，整根枪托横在镜头前、从屏幕正下方一直顶到准星底下）；muzzle：枪口；eject：抛壳口（右侧）；port：装弹口外面那一点（霰弹从这儿往前上方推进去） */
+export const SHOTGUN_VIEW = Object.freeze({ hip: Object.freeze([0.132, -0.118, -0.4]), ads: Object.freeze([0, -S12.sightY, -0.29]),
   muzzle: Object.freeze([0, S12.barrelY, S12.muzzleZ]), eject: Object.freeze([S12.recvHalf + 0.004, 0.01, -0.04]), port: Object.freeze([0, S12.recvBottom - 0.014, 0.004]) });
 /**
  * 左手：fore 托着泵时相对步枪护木那个位置再挪多少（泵比步枪的护木靠前、靠下）；pouch 腰间（画面外左下，相对托泵的位置）；
