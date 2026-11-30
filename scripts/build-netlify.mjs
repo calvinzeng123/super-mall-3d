@@ -120,7 +120,7 @@ const prefetch=(()=>{
 })();
 const credits = await readFile('assets/models/fps/CREDITS.txt','utf8');
 const escaped = credits.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-const creditsPage='<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>围城 · 素材署名</title><style>body{max-width:760px;margin:40px auto;padding:0 22px;background:#101d28;color:#e2eaf0;font:15px/1.8 system-ui}pre{white-space:pre-wrap}a{color:#edc188}</style><h1>围城 · 素材署名</h1><p><a href="./">返回主菜单</a></p><pre>'+escaped+'</pre><p>园区地面、墙面、外立面的 PBR 贴图来自 Poly Haven 和 ambientCG（均为 CC0），逐项出处见仓库的 assets/textures/manifest.json 和 assets/textures/scans/manifest.json；家具、绿植、摆件等小模型来自 Poly Haven（CC0），逐项出处见 assets/models/props/manifest.json。「HDR 光影」用的天空图也来自 Poly Haven（Kloofendal 48d Partly Cloudy，Greg Zaal、Jarod Guest，CC0），出处见 assets/sky/manifest.json。贴图行人来自 Microsoft Rocketbox（MIT）。用户提供的套房模型由用户授权在本项目使用，不属于 CC0。首页 Logo 和菜单的字体是马善政毛笔楷书（Ma Shan Zheng）和 Oswald，均为 SIL OFL 1.1，许可见 assets/fonts/。</p></html>';
+const creditsPage='<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>围城 · 素材署名</title><style>body{max-width:760px;margin:40px auto;padding:0 22px;background:#101d28;color:#e2eaf0;font:15px/1.8 system-ui}pre{white-space:pre-wrap}a{color:#edc188}</style><h1>围城 · 素材署名</h1><p><a href="./">返回主菜单</a></p><pre>'+escaped+'</pre><p>园区地面、墙面、外立面的 PBR 贴图来自 Poly Haven 和 ambientCG（均为 CC0），逐项出处见仓库的 assets/textures/manifest.json 和 assets/textures/scans/manifest.json；家具、绿植、摆件等小模型来自 Poly Haven（CC0），逐项出处见 assets/models/props/manifest.json。「HDR 光影」用的天空图也来自 Poly Haven（Kloofendal 48d Partly Cloudy，Greg Zaal、Jarod Guest，CC0），出处见 assets/sky/manifest.json。贴图行人来自 Microsoft Rocketbox（MIT）。用户提供的套房模型由用户授权在本项目使用，不属于 CC0。首页 Logo 和菜单的字体是马善政毛笔楷书（Ma Shan Zheng）和 Oswald，游戏界面的数字和字母是 Barlow Condensed，均为 SIL OFL 1.1，许可见 assets/fonts/。</p></html>';
 await writeFile(path.join(output,'credits.html'),creditsPage);
 files.push({path:'credits.html',bytes:Buffer.byteLength(creditsPage),sha256:sha256(creditsPage),kind:'credits'});
 await mkdir(path.join(output,'assets/models/fps'),{recursive:true});
@@ -130,7 +130,7 @@ for(const name of ['CREDITS.txt','UPSTREAM-SMG-LICENSE.md','UPSTREAM-DESERT-EAGL
 }
 // 开场字体（SIL OFL 1.1）的许可随字体一起发布
 await mkdir(path.join(output,'assets/fonts'),{recursive:true});
-for(const name of ['OFL-MaShanZheng.txt','OFL-Oswald.txt','SOURCES.txt']){
+for(const name of ['OFL-MaShanZheng.txt','OFL-Oswald.txt','OFL-BarlowCondensed.txt','SOURCES.txt']){
   const bytes=await readFile(`assets/fonts/${name}`),relative=`assets/fonts/${name}`;
   await writeFile(path.join(output,relative),bytes);files.push({path:relative,bytes:bytes.length,sha256:sha256(bytes),kind:'license'});
 }

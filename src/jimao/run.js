@@ -6,6 +6,12 @@
 import * as THREE from 'three';
 import * as J from './vendor/game.js';
 import { UI_CSS } from './vendor/ui-css.js';
+import { THEME_CSS } from './ui/theme.js';
+import { createUiPrefs } from './ui/prefs.js';
+import { HUD_CSS } from './ui/hud.css.js';
+import { NARRATIVE_CSS } from './ui/narrative.css.js';
+import { NAV_CSS } from './ui/nav.css.js';
+import { MENUS_CSS } from './ui/menus.css.js';
 import { createMapPhysics } from './physics.js';
 import { createGrade } from './grade.js';
 import { createTouchStick, inStickZone, stickOrigin, TOUCH_STICK_CSS } from './touch-stick.js';
@@ -117,8 +123,10 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   const mallChildren = new Set(scene.children);
 
   // ---- 界面层 ----
-  const style = document.createElement('style'); style.textContent = UI_CSS + LAYOUT_CSS + TITLE_CSS + DOOR_GUN_CSS + SUPPLY_CSS + MEDIC_CSS + SQUAD_CSS + BARS_CSS + VEHICLE_HP_CSS + TOUCH_STICK_CSS + DIAG_CSS + KEYS_CSS + LIFT_CSS + COVER_CSS + TUNING_CSS + ACTIONS_CSS + MINIMAP_CSS + SCORE_CSS + ARSENAL_CSS + CUTSCENE_CSS + STAIRS_CSS + SIEGE_CSS + ROOF_GUN_CSS + PICKUP_CSS + LOBBY_CSS + RULES_CSS + HUD_LAYOUT_CSS + HOME_CSS + SETTINGS_CSS; document.head.append(style);
+  const style = document.createElement('style'); style.textContent = UI_CSS + LAYOUT_CSS + TITLE_CSS + DOOR_GUN_CSS + SUPPLY_CSS + MEDIC_CSS + SQUAD_CSS + BARS_CSS + VEHICLE_HP_CSS + TOUCH_STICK_CSS + DIAG_CSS + KEYS_CSS + LIFT_CSS + COVER_CSS + TUNING_CSS + ACTIONS_CSS + MINIMAP_CSS + SCORE_CSS + ARSENAL_CSS + CUTSCENE_CSS + STAIRS_CSS + SIEGE_CSS + ROOF_GUN_CSS + PICKUP_CSS + LOBBY_CSS + RULES_CSS + HUD_LAYOUT_CSS + HOME_CSS + SETTINGS_CSS + THEME_CSS + HUD_CSS + NARRATIVE_CSS + NAV_CSS + MENUS_CSS; document.head.append(style);
   const ui = document.createElement('div'); ui.id = 'ui'; document.body.append(ui);
+  // 界面偏好（字幕大小 / 底、界面缩放 / 透明度、小地图转不转）：落成 #ui 上的 CSS 变量和 data- 属性，设置页写、各区读（ui/prefs.js）
+  const uiPrefs = createUiPrefs(), unprefs = uiPrefs.apply(ui);
 
   // ---- 共享上下文 ----
   const viewCamera = new THREE.PerspectiveCamera(J.PLAYER.viewFov || 54, camera.aspect, 0.01, 10);
@@ -169,6 +177,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
     THREE, params, events: J.createEvents(), rng: J.createRng(+(params.seed || 4207)), time: { t: 0, dt: 0, frame: 0, real: 0 },
     // 开局按玩家上次在设置里选的档位（原游戏存在 saltline.settings.v1）：枪、材质的贴图分辨率在开局时就按它生成
     quality: capTex(J.resolveQuality(params.q || savedVendorQuality() || (MOBILE ? 'low' : 'medium'))), render, renderer, scene, camera, viewCamera,
+    uiPrefs,
   };
   window.__G = G;
   // 画面档位跟原游戏存的档位走；手机上没选过就按流畅（不跟着漫游存的那一档，免得漫游选了极致、这里开局就很重）
@@ -635,7 +644,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       bgStop(); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', bgSync);
       for (const f of [drawView, finish]) ctx.afterRender.splice(ctx.afterRender.indexOf(f), 1);
       env.render = baseRender; env.outerPost = false; grade.dispose(); tuning.dispose(); layoutEditor.dispose(); hudLayout.dispose(); keybinds.dispose(); diag.dispose(); stick.dispose();
-      if (gunTimer) clearInterval(gunTimer); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); perks.dispose(); home.dispose(); settingsPage?.dispose(); coop?.dispose(); dust.dispose(); squadTorches?.dispose(); emergency?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();
+      if (gunTimer) clearInterval(gunTimer); unprefs(); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); perks.dispose(); home.dispose(); settingsPage?.dispose(); coop?.dispose(); dust.dispose(); squadTorches?.dispose(); emergency?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();
     },
   };
 }
