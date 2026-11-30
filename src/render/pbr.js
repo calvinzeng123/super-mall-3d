@@ -75,7 +75,17 @@ export const DETAIL_SURFACES = Object.freeze({
   // panels：贴图一格里有几块板（水渍按整块板来，停在板缝上）
   ceiling: { id: 'ceiling_panels', strength: 1, patch: 0.06, sheen: 0.12, antiTile: false, panels: 2 },
   garageSoffit: { id: 'formed_concrete', strength: 1, meters: 2.4, normal: 0.6, patch: 0.1, sheen: 0.16, antiTile: false },
-  floorPaint: { id: 'garage_concrete', strength: 0.8, meters: 4, normal: 0.45, patch: 0.06, sheen: 0.22 },
+  floorPaint: { id: 'garage_concrete', strength: 0.8, meters: 4, normal: 0.45, patch: 0.06, sheen: 0.22, puddle: 1 },
+  // ---- 下面几种只在游戏模式里叠（漫游里这些面照旧是纯色，见 materials.js）----
+  // 半亮的漆面（柜台、收银台、商亭、柱子的色带、管线）：抹灰的细纹压浅当漆面的橘皮和刷痕，粗糙度起伏大一点——手电扫过去高光是碎的，不是一整片
+  satinGame: { id: 'painted_plaster', strength: 0.55, meters: 1.4, normal: 0.22, patch: 0.12, sheen: 0.3, repaint: 0.6, cavity: 0.04 },
+  // 室内的金属（栏杆、卷帘箱、门框、设备外壳）：拉丝金属的划痕和拉丝纹
+  metalGame: { id: 'brushed_metal', strength: 0.5, meters: 0.9, normal: 0.4, patch: 0.08, sheen: 0.24, cavity: 0.05 },
+  // 车库的柱子、梁（结构混凝土刷了一层漆）：隧道混凝土的气孔、模板印透过漆面，法线深一点
+  structure: { id: 'tunnel_concrete', strength: 0.85, meters: 2.2, normal: 0.75, patch: 0.14, sheen: 0.2, broad: 0.4, cavity: 0.1 },
+  // 游戏自己的物件（巡逻车、发电机、配电柜、卷帘）：图集的漆面 / 金属纹只有一小块、拉到整件上是糊的，再按世界坐标叠一层
+  propPaint: { id: 'painted_plaster', strength: 0.45, meters: 1.1, normal: 0.18, patch: 0.1, sheen: 0.3, cavity: 0.03 },
+  propMetal: { id: 'brushed_metal', strength: 0.45, meters: 0.8, normal: 0.35, patch: 0.08, sheen: 0.24, cavity: 0.05 },
 });
 
 /**
@@ -157,16 +167,36 @@ export const FLOOR_STILL = 0.3;
 /** 比当前估计低这么多以内（米）的下沉不认：蹲下（眼睛低 0.72 米）、滑铲，脏的那一圈不该跟着往下掉 */
 export const FLOOR_DIP = 0.8;
 
-/** 所有细节材质共用的几个 uniform：停电污垢的强度、玩家脚下地面的高度（世界 y）、大块噪声图 */
-const WD = { grime: { value: 0 }, floorY: { value: 0 }, macro: { value: null } };
+/** 所有细节材质共用的几个 uniform：停电污垢的强度、玩家脚下地面的高度（世界 y）、大块噪声图；
+ * wear：游戏里平时就有的一层旧（零点突围白天：墙根一点脏、地上一点灰；漫游里没有这个 uniform 的着色器） */
+const WD = { grime: { value: 0 }, floorY: { value: 0 }, macro: { value: null }, wear: { value: 0 } };
 const floorTrack = { y: null, cam: null, still: 0, chase: false, t: 0, frame: -1 };
+const clamp01 = (v) => Math.max(0, Math.min(1, +v || 0));
 
 /** 停电污垢的强度（0 = 干净，1 = 断电的楼）。materials.js 按供电设。 */
 export function setWorldGrime(v) {
-  WD.grime.value = Math.max(0, Math.min(1, +v || 0));
-  if (!(WD.grime.value > 0)) floorTrack.y = floorTrack.cam = null;
+  WD.grime.value = clamp01(v);
+  if (!(WD.grime.value > 0) && !(WD.wear.value > 0)) floorTrack.y = floorTrack.cam = null;
   return WD.grime.value;
 }
+/** 游戏里平时那层旧（0–1）。materials.js 在游戏模式里设 GAME_WEAR，漫游是 0。 */
+export function setWorldWear(v) {
+  WD.wear.value = clamp01(v);
+  if (!(WD.grime.value > 0) && !(WD.wear.value > 0)) floorTrack.y = floorTrack.cam = null;
+  return WD.wear.value;
+}
+export const worldWearLevel = () => WD.wear.value;
+
+/**
+ * 游戏模式（零点突围、丧尸围城：createApp 的 game: 'jimao'，materials.js 设）。一页只进一个模式，所以是模块级的开关：
+ * 开着的时候 worldDetail / worldWear / uvDetail 叠「游戏版」的着色器（积水、返潮、漏水流痕、烟熏、常走的路磨亮、粗糙度起伏），
+ * 省内存档也叠一份纯算术（不取贴图）的精简版；漫游关着，编出来的着色器、缓存键和以前一字不差。
+ * surfaces：loadSurfaceTextures 的结果（游戏自己的物件——巡逻车、发电机、卷帘——按 detailFor 叠细节时用）。
+ */
+let GAME = null;
+export function setDetailGame(on, surfaces = null) { GAME = on ? { surfaces } : null; return !!GAME; }
+export const detailGame = () => !!GAME;
+export const detailSurfaces = () => GAME?.surfaces || null;
 export const worldGrime = () => WD.grime.value;
 /** 调试 / 测试：当前停电污垢强度和估出来的脚下地面高度 */
 export const worldDetailState = () => ({ grime: WD.grime.value, floorY: WD.floorY.value, tracked: floorTrack.y });
@@ -206,7 +236,7 @@ export function stepFloor(s, cameraY, dt, eye = DETAIL_EYE) {
 
 /** 画每个细节材质之前（每帧只算一次）：停电时更新脚下地面的高度。不停电什么都不做。 */
 function updateFloor(renderer, scene, camera) {
-  if (!(WD.grime.value > 0) || !camera?.matrixWorld) return;
+  if (!(WD.grime.value > 0 || WD.wear.value > 0) || !camera?.matrixWorld) return;
   const frame = renderer?.info?.render?.frame ?? 0;
   if (frame === floorTrack.frame && floorTrack.y != null) return;
   floorTrack.frame = frame;
@@ -445,6 +475,100 @@ const APPLY = `
     vec3 wdCol = diffuseColor.rgb * wdMul;
     wdCol = mix(wdCol, wdCol * vec3(0.42, 0.36, 0.28) + vec3(0.035, 0.028, 0.018), wdDirt);
     diffuseColor.rgb = mix(wdCol, vec3(0.3, 0.28, 0.25), wdDust);`;
+/** 游戏版的最后上色：磨穿了漆的地方（wdBare）先换成底下的灰水泥，再上污垢和灰 */
+const APPLY_GAME = APPLY.replace('vec3 wdCol = diffuseColor.rgb * wdMul;', 'vec3 wdCol = mix(diffuseColor.rgb * wdMul, vec3(0.2, 0.195, 0.185), wdBare);');
+
+// ---------------------------------------------------------------------------------------------------------
+// 游戏版（只在游戏模式里编进去，见 setDetailGame）。停电（wdGrime）越深越明显；零点突围白天只有 wdWear 那一层薄薄的旧（不积水）：
+//   · 积水：地面上一片片的水洼（世界坐标定死，每局一样）——中间是一汪水：颜色深、粗糙度压到 0.06、法线抹平（地砖缝、混凝土的起伏被水面盖住），
+//     手电、应急灯照过去是一道清楚的反光；外面一圈是湿印子（深一点、半亮），再外面一圈是水干了留下的泥。
+//   · 返潮：墙根一截颜色深、略亮（湿的），上沿一道褐色的盐碱水线，高低不齐（0.3–1.15 米）。
+//   · 漏水流痕：竖向流痕更深、更湿（粗糙度低：手电扫过去流痕是亮的一道）。
+//   · 烟熏：成片的熏黑，往上越浓，天花板上也有。
+//   · 常走的路：地面上大块噪声低的那几条，灰被踩掉、磨得发亮。
+//   · 粗糙度起伏：再叠一层中频（1–2 米）的粗糙度起伏——手电的光斑落在墙上、地上是碎的，不是一整片均匀的亮。
+// 省内存档（tier 'off'）不取贴图：大块噪声换成纯算术的值噪声（无 sin 的整数哈希，每次 4 个角），每像素十几次乘加。
+// ---------------------------------------------------------------------------------------------------------
+
+/**
+ * 积水：第二次取大块噪声（铺 scale 米一格、转过 37°，和第一次不对齐），G、A 两个通道按 mix 混成积水场 f = g·mix + a·(1 − mix)；
+ * f 过了 core 是水（core[0] → core[1] 渐变），过了rim 是湿印子。rough / dampRough：水面、湿印子的粗糙度；dark / dampDark：颜色乘多少。
+ * 百分位见测试（积水约占地面一成，湿印子再一成多）。
+ */
+export const PUDDLE = Object.freeze({ scale: 6.5, mix: 0.7, core: Object.freeze([0.8, 0.84]), rim: Object.freeze([0.68, 0.8]), rough: 0.06, dampRough: 0.34, dark: 0.66, dampDark: 0.8 });
+/** 游戏模式平时那层旧有多深（wdWear）：零点突围白天的墙根、地面 */
+export const GAME_WEAR = 0.3;
+/** 积水场（和着色器同一个式子）：g、a 是大块噪声第二次取样的两个通道（0–1）。纯函数 */
+export const puddleField = (g, a, P = PUDDLE) => g * P.mix + a * (1 - P.mix);
+/** 这一点有多少水（0–1）、多湿（0–1）。纯函数，测试用来数覆盖率 */
+export function puddleAt(field, P = PUDDLE) { return { water: smooth01(P.core[0], P.core[1], field), damp: smooth01(P.rim[0], P.rim[1], field) }; }
+
+/** 纯算术的值噪声（省内存档用；有贴图的档位里只拿 wdHash4 给车漆的锈点）：4 个角各一次整数哈希，平滑插值，四个通道互不相关 */
+const NOISE = `
+vec4 wdHash4(vec2 p) { vec4 p4 = fract(p.xyxy * vec4(0.1031, 0.1030, 0.0973, 0.1099)); p4 += dot(p4, p4.wzxy + 33.33); return fract((p4.xxyz + p4.yzzw) * p4.zywx); }
+vec4 wdVnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wdHash4(i), wdHash4(i + vec2(1.0, 0.0)), f.x), mix(wdHash4(i + vec2(0.0, 1.0)), wdHash4(i + vec2(1.0, 1.0)), f.x), f.y); }`;
+
+/** 第一次大块噪声：有贴图的档位取 wdMacro；省内存档按值噪声现算（拉到大致均匀分布，阈值还是百分位），竖向流痕另算一层（只在墙上） */
+function macroChunk(v) {
+  const stain = 'float wdStain = smoothstep(0.83, 0.9, wdM.g) * (1.0 - 0.55 * smoothstep(0.9, 0.98, wdM.g));';
+  if (!v.cheap) return `vec4 wdM = texture2D(wdMacro, wdP * ${f3(1 / MACRO_METERS)} + vec2(0.13, 0.41));
+    ${stain}`;
+  return `vec4 wdM = smoothstep(0.22, 0.78, wdVnoise(wdP * 0.3 + vec2(0.13, 0.41)) * 0.65 + wdVnoise(wdP * 0.71 + vec2(5.3, 1.7)) * 0.35);
+    wdM.b = 0.0;
+    if (wdWall > 0.5) wdM.b = smoothstep(0.74, 0.94, wdVnoise(vec2(wdP.x * 6.0, wdP.y * 0.37)).x) * smoothstep(0.35, 0.75, wdM.g);
+    ${stain}`;
+}
+/** 第二次大块噪声（积水、返潮高度、烟熏、粗糙度起伏）：另一个比例、转过 37° */
+function macro2Chunk(v) {
+  const uv = `mat2(0.8, 0.6, -0.6, 0.8) * wdP * ${f3(1 / PUDDLE.scale)}`;
+  return v.cheap ? `vec4 wdN2 = smoothstep(0.2, 0.8, wdVnoise(${uv} * 4.0 + vec2(3.7, 8.1)));`
+    : `vec4 wdN2 = texture2D(wdMacro, ${uv} + vec2(0.37, 0.19));`;
+}
+/** 游戏版的污垢：原来那段按 wdG（= max(停电, 平时那层旧)）算，再加返潮、漏水、烟熏、积水、常走的路、粗糙度起伏 */
+function gameGrime(v) {
+  const P = PUDDLE, pud = +(v.puddle || 0);
+  return `${GRIME.replace(/wdGrime/g, 'wdG')}
+    ${macro2Chunk(v)}
+    float wdDampH = 0.3 + 0.85 * wdN2.g;
+    float wdDampW = (1.0 - smoothstep(wdDampH - 0.1, wdDampH, wdH)) * smoothstep(0.4, 0.6, wdM.g) * wdWall * wdIn;
+    float wdTideL = smoothstep(wdDampH - 0.12, wdDampH - 0.03, wdH) * wdDampW;
+    float wdLeak = wdM.b * wdWall * (0.35 + 0.65 * smoothstep(0.4, 2.4, wdH));
+    float wdSoot = smoothstep(0.86, 0.97, wdN2.r) * max(wdWall * smoothstep(0.2, 2.4, wdH), wdDown);
+    float wdPath = (1.0 - smoothstep(0.12, 0.4, wdM.a)) * wdUp;
+    ${pud > 0 ? `// 积水（只在停电时）：f 是积水场，水洼外面一圈湿印子，再外面一圈泥
+    float wdPf = wdN2.g * ${f3(P.mix)} + wdN2.a * ${f3(1 - P.mix)};
+    wdDampF = smoothstep(${f3(P.rim[0])}, ${f3(P.rim[1])}, wdPf) * wdUp * wdGrime * ${f3(pud)};
+    wdPud = smoothstep(${f3(P.core[0])}, ${f3(P.core[1])}, wdPf) * wdUp * wdGrime * ${f3(pud)};
+    float wdMud = smoothstep(${f3(P.rim[0] - 0.06)}, ${f3(P.rim[0])}, wdPf) * (1.0 - wdDampF) * wdUp * wdGrime;
+    wdDust = wdDust * (1.0 - wdPud) + wdMud * 0.22;
+    wdMul *= mix(vec3(1.0), vec3(${f3(P.dampDark)}), wdDampF) * mix(1.0, ${f3(P.dark)}, wdPud);` : ''}
+    wdDust *= 1.0 - wdPath * 0.8;${v.wearOnly ? `
+    // 自带贴图的楼面：贴图深的颗粒、缝（石子、砖缝）粗一点、浅的光一点——手电的高光在地上是碎的（贴图颜色已经乘过材质色，除回去）
+    float wdTexL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(dot(diffuse, vec3(0.2126, 0.7152, 0.0722)), 0.02);
+    wdRough += (0.73 - wdTexL) * 0.5 * wdG;` : `
+    // 朝上的漆面磨穿：车道的标线、地坪漆、台面上一块块磨掉了漆，露出底下灰色的水泥（按 11 厘米的格子碎开，边缘不规则）
+    float wdScuff = smoothstep(0.62, 0.9, wdN2.r * 0.55 + wdHash(floor(wdP * 9.0)) * 0.45) * wdUp * wdG;
+    wdBare = wdScuff * 0.75;
+    wdRough += wdScuff * 0.2;`}
+    wdMul *= mix(vec3(1.0), vec3(0.62, 0.62, 0.6), wdDampW * wdGrime);
+    wdMul *= mix(vec3(1.0), vec3(0.62, 0.52, 0.4), wdTideL * wdGrime * 0.8);
+    wdMul *= mix(vec3(1.0), vec3(0.55, 0.5, 0.44), wdLeak * wdGrime * 0.8);
+    wdMul *= mix(vec3(1.0), vec3(0.18, 0.17, 0.16), wdSoot * wdGrime * 0.85);
+    wdRough += ((wdN2.a - 0.5) * 0.4 + (wdM.r - 0.5) * 0.2 - wdPath * 0.18) * wdG
+      + (0.25 * wdSoot - 0.35 * wdDampW - 0.3 * wdLeak) * wdGrime;`;
+}
+/** 游戏版的粗糙度：湿印子最多到 dampRough、水面拉到 rough */
+const GAME_ROUGH = `
+    roughnessFactor = min(roughnessFactor, mix(1.0, ${f3(PUDDLE.dampRough)}, wdDampF));
+    roughnessFactor = mix(roughnessFactor, ${f3(PUDDLE.rough)}, wdPud);`;
+/** 游戏版的法线：水面把细节法线抹平（回到几何法线），再加一点点水纹（几厘米的波，幅度 3.5%），手电的反光不是一个死板的镜面点 */
+const GAME_NORMAL = `
+    if (wdPud > 0.001) {
+      vec2 wdRp = vDetailPos.xz * 7.0;
+      vec2 wdRi = vec2(sin(wdRp.x + 1.7 * sin(wdRp.y * 0.7)), sin(wdRp.y * 1.3 + 1.3 * sin(wdRp.x * 0.6))) * 0.035;
+      normal = normalize(mix(normal, nonPerturbedNormal, wdPud) + (viewMatrix * vec4(wdRi.x, 0.0, wdRi.y, 0.0)).xyz * wdPud);
+    }`;
 
 /**
  * 着色器片段（纯函数，测试直接看）。三种：
@@ -459,21 +583,28 @@ export function worldDetailChunks(v) {
   const [c, s] = ROT;
   const pars = ['varying vec3 vDetailPos;', 'varying vec3 vDetailNormal;', 'uniform sampler2D wdMacro;', 'uniform float wdGrime;', 'uniform float wdFloorY;', HASH,
     v.map ? 'uniform sampler2D wdMap;' : '', v.normal ? 'uniform sampler2D wdNormalMap;' : '', v.roughMap ? 'uniform sampler2D wdRoughMap;' : '',
-    v.tread ? 'uniform sampler2D wdTreadMap;' : '', v.treadNormal ? 'uniform sampler2D wdTreadNormal;' : ''].filter(Boolean).join('\n');
+    v.tread ? 'uniform sampler2D wdTreadMap;' : '', v.treadNormal ? 'uniform sampler2D wdTreadNormal;' : '',
+    v.game ? 'uniform float wdWear;' : '', v.game ? NOISE : ''].filter(Boolean).join('\n');
   const faces = facesChunk(v);
   const macro = `vec4 wdM = texture2D(wdMacro, wdP * ${f3(1 / MACRO_METERS)} + vec2(0.13, 0.41));
     float wdStain = smoothstep(0.83, 0.9, wdM.g) * (1.0 - 0.55 * smoothstep(0.9, 0.98, wdM.g));`;
-  const head = 'float wdRough = 0.0, wdDust = 0.0, wdDirt = 0.0;';
+  // 游戏版（v.game）：污垢按 wdG = max(停电, 平时那层旧) 算，再叠积水、返潮这些（gameGrime）；漫游的变体没有 game，片段和以前一字不差
+  const G = !!v.game;
+  const head = 'float wdRough = 0.0, wdDust = 0.0, wdDirt = 0.0;' + (G ? `
+    float wdPud = 0.0, wdDampF = 0.0, wdBare = 0.0;
+    float wdG = max(wdGrime, wdWear);` : '');
+  const when = G ? 'wdG > 0.001' : 'wdGrime > 0.001', grime = G ? gameGrime(v) : GRIME;
   let color, normal = '';
-  if (v.wearOnly) {
-    // 自带贴图的材质（楼面、住宅墙）：只在停电时叠污垢，平时不多取样（按 uniform 分支跳过，整批像素走同一边）
+  if (v.wearOnly || v.cheap) {
+    // 自带贴图的材质（楼面、住宅墙）：只在停电时叠污垢，平时不多取样（按 uniform 分支跳过，整批像素走同一边）。
+    // 省内存档的游戏版（cheap）也是这个样子：大块噪声在分支里按值噪声现算，一次贴图也不取
     color = `
     ${head}
     vec3 wdMul = vec3(1.0);
-    if (wdGrime > 0.001) {
-      ${macro}
-      ${GRIME}
-    }${APPLY}`;
+    if (${when}) {
+      ${G ? macroChunk(v) : macro}
+      ${grime}
+    }${G ? APPLY_GAME : APPLY}`;
   } else if (v.uv) {
     // 楼梯间的抹灰、清水混凝土（批次投好的米制 UV，贴图在 <map_fragment> 里已经取了）：叠大块变化、补漆、踏步的水泥纹理、低频法线、停电污垢
     color = `
@@ -494,9 +625,9 @@ export function worldDetailChunks(v) {
     // 低频法线：墙上的抹灰按 ${f3(1 / BROAD_SCALE)} 倍再取一次（远处还看得出抹刀的大起伏）
     if (wdWall > 0.5 && wdDist < 45.0) wdNb = texture2D(normalMap, wdP * ${f3(BROAD_SCALE * v.inv)} + vec2(0.37, 0.71)).xy * 2.0 - 1.0;
     #endif` : ''}
-    if (wdGrime > 0.001) {
-      ${GRIME}
-    }${APPLY}`;
+    if (${when}) {
+      ${grime}
+    }${G ? APPLY_GAME : APPLY}`;
     if (v.treadNormal || v.broad) normal = `{
       vec2 wdXY = wdTn * ${f3(TREAD.normal)} + wdNb * ${f3(v.broad || 0)} * (1.0 - smoothstep(25.0, 45.0, wdDist));
       vec3 wdTt = normalize(wdT - wdN * dot(wdN, wdT)), wdBt = normalize(wdB - wdN * dot(wdN, wdB));
@@ -530,9 +661,9 @@ export function worldDetailChunks(v) {
     wdRough -= wdStain * wdDown * 0.08;`}
     wdRough += (1.0 - wdLum) * 0.18 + wdCav * 1.5;
     ${v.roughMap ? `wdRough += (texture2D(wdRoughMap, wdUv).g - 0.5) * 0.3;` : ''}
-    if (wdGrime > 0.001) {
-      ${GRIME}
-    }${APPLY}`;
+    if (${when}) {
+      ${grime}
+    }${G ? APPLY_GAME : APPLY}`;
     // 法线：切线、副切线先投到这个面上（斜墙也对）；细纹离相机远了逐渐收掉（远处 mip 之后只剩闪烁），低频的留到 25–45 米
     if (v.normal) normal = `{
       float wdNs = ${f3(v.ns)} * (1.0 - smoothstep(14.0, 40.0, wdDist));
@@ -542,17 +673,21 @@ export function worldDetailChunks(v) {
       normal = normalize(normal + faceDirection * (viewMatrix * vec4(wdBump, 0.0)).xyz);
     }`;
   }
-  const rough = `roughnessFactor = clamp(roughnessFactor + wdRough, 0.05, 1.0);`;
+  const rough = `roughnessFactor = clamp(roughnessFactor + wdRough, 0.05, 1.0);` + (G ? GAME_ROUGH : '');
+  if (G && v.puddle > 0) normal += GAME_NORMAL;
   return { pars, faces, map: v.panel ? panelMapChunk(v) : '', color, rough, normal, normalMap: !!v.panel };
 }
 
 /** 一个变体每像素多取样几次（朝上的面 / 墙面分开数；不含材质自己原来就取的贴图）。报告和测试用 */
 export function detailFetches(v) {
   if (!v) return { wall: 0, up: 0 };
-  if (v.wearOnly) return { wall: 0, up: 0, blackout: 1 };
-  if (v.uv) return { wall: 1 + (v.broad ? 1 : 0), up: 1 + (v.tread ? 1 : 0) + (v.treadNormal ? 1 : 0) };
+  // 游戏版：停电（或零点突围平时那层旧）时第二次取大块噪声，+1；省内存档的游戏版一次也不取（纯算术）
+  if (v.cheap) return { wall: 0, up: 0, blackout: 0 };
+  const g = v.game ? 1 : 0;
+  if (v.wearOnly) return { wall: 0, up: 0, blackout: 1 + g };
+  if (v.uv) return { wall: 1 + (v.broad ? 1 : 0), up: 1 + (v.tread ? 1 : 0) + (v.treadNormal ? 1 : 0), ...(g ? { blackout: g } : {}) };
   const n = (v.antiTile ? 2 : 1) - 1 + 1 + (v.normal ? 1 + (v.broad ? 1 : 0) : 0) + (v.roughMap ? 1 : 0);
-  return { wall: n, up: n };
+  return { wall: n, up: n, ...(g ? { blackout: g } : {}) };
 }
 
 /** 世界坐标和世界法线传给像素着色器（实例化、批次坐标压缩都已经算进 modelMatrix / instanceMatrix 里） */
@@ -592,6 +727,7 @@ function hookDetail(mat, variant, textures, key) {
     const chunks = worldDetailChunks(variant);
     shader.uniforms ||= {};
     Object.assign(shader.uniforms, { wdMacro: WD.macro, wdGrime: WD.grime, wdFloorY: WD.floorY });
+    if (variant.game) shader.uniforms.wdWear = WD.wear;
     for (const [name, t] of Object.entries(textures)) shader.uniforms[name] = { value: t };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vDetailPos;\nvarying vec3 vDetailNormal;')
@@ -621,9 +757,11 @@ function detailBeforeRender(renderer, scene, camera) { updateFloor(renderer, sce
 
 /** 这种材质在当前档位下的变体（哪些贴图、几次取样）。纯函数（mem 可以传进来测）。 */
 export function detailVariant(asset, { strength = 1, meters = asset?.meters?.[0] || 2, normal = 0, patch = 0.06, sheen = 0.15, cavity = 0.06, antiTile = true,
-  repaint = 0, broad = 0, panels = 0 } = {}, mem = MEM) {
+  repaint = 0, broad = 0, panels = 0, puddle = 0 } = {}, mem = MEM, game = !!GAME) {
   const tier = worldDetailTier(mem);
-  if (tier === 'off' || !asset?.maps?.color) return null;
+  // 省内存档：漫游照旧纯色；游戏里给一份纯算术的污垢 / 积水（cheap，不取贴图）
+  if (tier === 'off') return game ? { tier, cheap: true, game: true, puddle } : null;
+  if (!asset?.maps?.color) return null;
   const mean = asset.mean || [255, 255, 255];
   const all = mem.pbrMaps === 'all', hasNormal = !!(all && normal > 0 && asset.maps.normal);
   return {
@@ -634,14 +772,24 @@ export function detailVariant(asset, { strength = 1, meters = asset?.meters?.[0]
     broad: hasNormal && tier === 'full' ? broad : 0,
     roughMap: !!(all && tier === 'full' && asset.maps.roughness),
     antiTile: tier === 'full' && antiTile !== false,
+    ...(game ? { game: true, puddle } : {}),
   };
 }
+
+/** 只叠污垢的变体（worldWear）：漫游 { wearOnly }，省内存档不叠；游戏里省内存档也叠纯算术的一份。puddle：积多少水（楼面按种类给，见 materials.js 的 FLOOR_PUDDLE；住宅墙、家具不积水，默认 0）。纯函数 */
+export function wearVariant({ puddle = 0 } = {}, mem = MEM, game = !!GAME) {
+  if (!game) return mem?.decor ? { wearOnly: true } : null;
+  return { wearOnly: true, game: true, puddle, ...(mem?.decor ? {} : { cheap: true }) };
+}
+
+/** 游戏版变体在缓存键里的那一截（漫游的变体是空串，缓存键和以前一样） */
+const gameKey = (v) => (v?.game ? `-g${v.puddle || 0}${v.cheap ? 'c' : ''}` : '');
 
 /**
  * 自带 UV 的面层（UV_SURFACES）在当前档位下的变体。base：材质自己的贴图（painted_plaster / formed_concrete）；
  * tread：踏步用的水泥贴图。纯函数。
  */
-export function uvVariant(def, base, tread, mem = MEM) {
+export function uvVariant(def, base, tread, mem = MEM, game = !!GAME) {
   const tier = worldDetailTier(mem);
   if (tier === 'off' || !def) return null;
   const all = mem.pbrMaps === 'all', full = tier === 'full';
@@ -654,6 +802,8 @@ export function uvVariant(def, base, tread, mem = MEM) {
     gainT: (tread?.mean || [128, 128, 128]).map((v) => 1 / Math.max(0.05, srgbToLinear(v))),
     panel: def.panel && base?.maps?.color ? def.panel : 0, contrast: def.contrast ?? 1, scale: def.scale ?? 1,
     meanLin: mean.map(srgbToLinear),
+    // 游戏里楼梯间的平台、踏步上也有一点积水（半份：楼梯间漏下来的水顺着台阶流走了，积不多）
+    ...(game ? { game: true, puddle: 0.5 } : {}),
   };
 }
 
@@ -665,18 +815,24 @@ export function uvVariant(def, base, tread, mem = MEM) {
  * 省内存档没有这层，材质照旧是纯色。surfaces 是 loadSurfaceTextures 的结果，kind 是 DETAIL_SURFACES 里的一项。
  */
 export function worldDetail(mat, asset, opts = {}) {
-  if (!MEM.decor) return mat;
+  if (!MEM.decor && !GAME) return mat;
   if (!asset?.maps?.color || !mat?.isMeshStandardMaterial) return mat;
   // 同一份材质只叠一层（两层会重复声明 wdN 这些变量，着色器编译失败、整批不画）
   if (mat.userData?.detail || mat.userData?.wear) return mat;
   const v = detailVariant(asset, opts);
   if (!v) return mat;
+  if (v.cheap) {
+    // 省内存档的游戏版：不取贴图，只叠纯算术的污垢 / 积水
+    hookDetail(mat, v, {}, `cheap${gameKey(v)}`);
+    mat.userData.detail = asset.id;
+    return mat;
+  }
   macroTexture();
   const textures = { wdMap: asset.maps.color };
   if (v.normal) textures.wdNormalMap = asset.maps.normal;
   if (v.roughMap) textures.wdRoughMap = asset.maps.roughness;
   const key = `detail-${asset.id}-${v.strength}-${(1 / v.inv).toFixed(3)}-${v.tier}-${v.normal ? `n${v.ns}` : 'c'}${v.roughMap ? 'r' : ''}${v.antiTile ? 'a' : ''}`
-    + `${v.broad ? `b${v.broad}` : ''}-${v.patch}-${v.sheen}${v.normal ? `-c${v.cavity}` : ''}${v.repaint ? `-p${v.repaint}` : ''}${v.panels ? `-t${v.panels}` : ''}`;
+    + `${v.broad ? `b${v.broad}` : ''}-${v.patch}-${v.sheen}${v.normal ? `-c${v.cavity}` : ''}${v.repaint ? `-p${v.repaint}` : ''}${v.panels ? `-t${v.panels}` : ''}${gameKey(v)}`;
   hookDetail(mat, v, textures, key);
   mat.userData.detail = asset.id;
   return mat;
@@ -686,10 +842,12 @@ export function worldDetail(mat, asset, opts = {}) {
  * 自带贴图（有 UV）的面——清水混凝土墙、抹灰墙、楼面——只叠停电污垢：平时一次也不多取样（按 uniform 分支跳过），
  * 丧尸围城断电时 +1 次（大块噪声图）。省内存档不叠。
  */
-export function worldWear(mat) {
-  if (!MEM.decor || !mat?.isMeshStandardMaterial || mat.userData?.wear || mat.userData?.detail) return mat;
-  macroTexture();
-  hookDetail(mat, { wearOnly: true }, {}, 'wear');
+export function worldWear(mat, opts = {}) {
+  if (!mat?.isMeshStandardMaterial || mat.userData?.wear || mat.userData?.detail) return mat;
+  const v = wearVariant(opts);
+  if (!v) return mat;
+  if (!v.cheap) macroTexture();
+  hookDetail(mat, v, {}, `wear${gameKey(v)}`);
   mat.userData.wear = true;
   return mat;
 }
@@ -709,7 +867,7 @@ export function uvDetail(mat, surfaces, kind) {
   const textures = {};
   if (v.tread) textures.wdTreadMap = tread.maps.color;
   if (v.treadNormal) textures.wdTreadNormal = tread.maps.normal;
-  const key = `uv-${kind}-${v.tier}-${v.tread ? 't' : ''}${v.treadNormal ? 'n' : ''}${v.broad ? `b${v.broad}` : ''}${v.panel ? `p${v.panel}-${v.contrast}-${v.scale}` : ''}-${v.patch}-${v.sheen}-${v.repaint}`;
+  const key = `uv-${kind}-${v.tier}-${v.tread ? 't' : ''}${v.treadNormal ? 'n' : ''}${v.broad ? `b${v.broad}` : ''}${v.panel ? `p${v.panel}-${v.contrast}-${v.scale}` : ''}-${v.patch}-${v.sheen}-${v.repaint}${gameKey(v)}`;
   hookDetail(mat, v, textures, key);
   mat.userData.wear = true; mat.userData.uvDetail = kind;
   return mat;
@@ -719,4 +877,61 @@ export function uvDetail(mat, surfaces, kind) {
 export function detailFor(mat, surfaces, kind) {
   const def = DETAIL_SURFACES[kind];
   return def ? worldDetail(mat, surfaces?.[def.id], def) : mat;
+}
+
+/**
+ * 车漆（只在游戏模式里：parking.js 停着的车、酒店车库的车；几何要带 carPart，见 parking.js 的 carGeometry）。
+ * 漫游里车是干干净净的亮面；停电的车库里放了几个月的车应该是：车顶、引擎盖上一层灰（朝上的面，一片一片的），
+ * 下半截溅满泥（离地 0.2–0.8 米往上淡），车门下沿、轮拱附近几块锈（停电时才有），玻璃是深色的亮面（手电、应急灯扫过去一道反光），
+ * 轮胎是哑的。全部纯算术（两层值噪声，按世界坐标——每辆车不一样），不取贴图，省内存档也一样。
+ * 粗糙度、金属度按部位重给（漫游的车整车 0.35 / 0.45）。
+ */
+export const CAR_FINISH = Object.freeze({ paintRough: 0.3, glassRough: 0.05, tyreRough: 0.9, dustRough: 0.85, metal: 0.35 });
+export function carFinishChunks(C = CAR_FINISH) {
+  return {
+    vertexPars: 'attribute float carPart;\nvarying float vCarPart;\nvarying vec3 vCarLocal;\nvarying vec3 vDetailPos;\nvarying vec3 vDetailNormal;',
+    vertex: `${DETAIL_VERTEX}
+      vCarPart = carPart; vCarLocal = position;`,
+    pars: `varying float vCarPart;\nvarying vec3 vCarLocal;\nvarying vec3 vDetailPos;\nvarying vec3 vDetailNormal;\nuniform float wdGrime;\nuniform float wdWear;\n${NOISE}`,
+    color: `
+    float wdG = max(wdGrime, wdWear);
+    float wdUp = smoothstep(0.45, 0.85, normalize(vDetailNormal).y);
+    float wdGlass = step(0.5, vCarPart) * step(vCarPart, 1.5), wdTyre = step(1.5, vCarPart) * step(vCarPart, 2.5), wdLamp = step(2.5, vCarPart);
+    float wdBody = 1.0 - step(0.5, vCarPart);
+    vec2 wdQ = vDetailPos.xz + vDetailPos.y * vec2(0.71, 0.37);
+    vec4 wdA = wdVnoise(wdQ * 1.7), wdB = wdVnoise(wdQ * 9.0 + 4.1);
+    float wdLow = 1.0 - smoothstep(0.18, 0.8, vCarLocal.y);
+    // 灰：朝上的面一片一片的厚灰，侧面薄薄一层；玻璃上淡一些（车窗是竖的、雨刮扫过）
+    float wdDustC = wdG * (wdUp * (0.35 + 0.55 * wdA.x) + (1.0 - wdUp) * 0.14 * wdA.y) * (1.0 - 0.55 * wdGlass) * (1.0 - wdLamp);
+    // 泥：下半截溅上去的，高低不齐
+    float wdDirtC = wdG * smoothstep(0.0, 0.25, wdLow * (0.45 + 0.55 * wdA.z)) * (1.0 - wdTyre) * (1.0 - wdLamp);
+    // 锈：车身下半截几块（停电时才有）
+    float wdRust = wdGrime * wdBody * smoothstep(0.8, 0.93, wdA.w * 0.6 + wdB.x * 0.4) * (0.35 + 0.65 * wdLow);
+    vec3 wdCar = mix(diffuseColor.rgb, vec3(0.012, 0.014, 0.017), wdGlass);
+    wdCar = mix(wdCar, wdCar * vec3(0.45, 0.38, 0.3) + vec3(0.03, 0.025, 0.018), wdDirtC);
+    wdCar = mix(wdCar, vec3(0.2, 0.075, 0.03) * (0.7 + 0.6 * wdB.y), wdRust);
+    diffuseColor.rgb = mix(wdCar, vec3(0.3, 0.285, 0.26), wdDustC);
+    float wdCarR = mix(${f3(C.paintRough)} + 0.25 * (wdA.y - 0.5) * wdG, ${f3(C.glassRough)} + 0.08 * wdB.z * wdG, wdGlass);
+    wdCarR = mix(wdCarR, ${f3(C.tyreRough)}, wdTyre);
+    wdCarR = mix(wdCarR, ${f3(C.dustRough)}, max(wdDustC, max(wdDirtC * 0.8, wdRust)));
+    float wdCarM = ${f3(C.metal)} * wdBody * (1.0 - max(wdDustC, max(wdRust, wdDirtC * 0.7)));`,
+    rough: 'roughnessFactor = wdCarR;',
+    metal: 'metalnessFactor = wdCarM;',
+  };
+}
+export function carFinish(mat) {
+  if (!mat?.isMeshStandardMaterial || mat.userData?.car) return mat;
+  mat.onBeforeCompile = (shader) => {
+    const c = carFinishChunks();
+    shader.uniforms ||= {};
+    shader.uniforms.wdGrime = WD.grime; shader.uniforms.wdWear = WD.wear;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${c.vertexPars}`).replace('#include <project_vertex>', c.vertex);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${c.pars}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${c.color}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${c.rough}`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${c.metal}`);
+  };
+  mat.customProgramCacheKey = () => 'car-finish';
+  mat.userData.car = true;
+  return mat;
 }

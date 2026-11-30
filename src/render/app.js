@@ -133,7 +133,8 @@ export async function createApp(layout, canvas, { onProgress = () => {}, game = 
 
   onProgress('加载石材、木纹与街区铺装', 0);
   const surfaces = await loadSurfaceTextures(anisotropyFor(initialQuality.textures));
-  const mats = new MaterialLib(surfaces, { depthCues: !fps });
+  // game：零点突围、丧尸围城（漫游、小游戏、FPS 不是）——墙、地面、车、柱子换游戏版的面层（见 MaterialLib）
+  const mats = new MaterialLib(surfaces, { depthCues: !fps, game: game === 'jimao' });
   const env = new Environment(renderer, scene, camera, mats, initialQuality, { warmRoom: !fps });
   const root = new THREE.Group();
   scene.add(root);
