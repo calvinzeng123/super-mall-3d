@@ -72,6 +72,8 @@ export class Environment {
     pmrem.dispose();
     // HDR 光影的状态：天空素材第一次打开时才加载
     this.hdr = false; this.aoEnabled = false; this.dayBloom = false;
+    // 调用方自己做遮蔽和泛光（零点突围的 grade.js）：画进它的离屏图时这里只画场景，不再走夜间柔光 / HDR 管线（不然同一帧多画两三张全屏缓冲）
+    this.outerPost = false;
     this.skyRequest = null; this.skyEnv = null; this.skyReady = false;
     /** 相机到它看的那一点的距离（米）；漫游时是 0。画面入口每帧更新，环境光遮蔽按它定取样半径。 */
     this.viewDistance = 0;
@@ -332,11 +334,11 @@ export class Environment {
     const { renderer, scene, camera } = this;
     camera.layers.set(0);
     // 零点突围先把目标指到自己的离屏图：老的 EffectComposer（夜间柔光、不开 HDR）会直接上屏，这时不走它
-    const outer = renderer.getRenderTarget?.() ?? null;
-    const nightBloom = this.bloomEnabled && this.night > 0.02 && !(outer && !this.hdr);
+    const outer = renderer.getRenderTarget?.() ?? null, own = !(outer && this.outerPost);
+    const nightBloom = own && this.bloomEnabled && this.night > 0.02 && !(outer && !this.hdr);
     if (this.hdr || this.lamp > 0) {
       const restore = this.grade();
-      if (this.hdr && (nightBloom || this.dayBloom || this.aoEnabled)) {
+      if (this.hdr && own && (nightBloom || this.dayBloom || this.aoEnabled)) {
         this.ensureComposer();
         const post = this.composer, G = HDR_GRADE, t = this.night, profile = this.bloomProfile || { strength: 0, threshold: .8 };
         // 遮蔽的取样半径：漫游时 0.6 米（墙角、家具脚下）；俯瞰时跟着相机拉远而变大（楼和地面的交接）

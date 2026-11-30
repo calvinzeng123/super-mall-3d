@@ -182,6 +182,24 @@ test('极致档画进调用方的离屏图（零点突围先把目标指到自�
   outer.dispose();
 });
 
+test('调用方自己做遮蔽和泛光（outerPost，零点突围的 grade.js）：画进它的离屏图时只画场景，不建 HDR 管线；直接上屏时照旧', () => {
+  const { env, renderer } = fakeEnvironment();
+  env.outerPost = true;
+  env.setQuality(resolveQuality({ preset: 'ultra' }));
+  env.night = 1; env.apply();
+  const outer = new THREE.WebGLRenderTarget(4, 4); outer.texture.name = 'jimao-scene';
+  renderer.setRenderTarget(outer); env.update(.1); env.render();
+  assert.equal(env.composer, null, '不建 HDR 管线、不建柔光');
+  assert.deepEqual(renderer.calls.map((c) => `${c.scene ? 'scene' : 'quad'}>${c.to}`), ['scene>jimao-scene', 'scene>jimao-scene']);
+  // HDR 的曝光、补光调校照样在画的那一刻乘上（材质、天空跟着 HDR 走）
+  assert.notEqual(renderer.calls[0].exposure, renderer.toneMappingExposure);
+  assert.equal(renderer.getRenderTarget(), outer);
+  // 漫游（没指到离屏图）不受这个开关影响
+  renderer.setRenderTarget(null); renderer.calls.length = 0; env.render();
+  assert.ok(env.composer instanceof HdrPipeline);
+  outer.dispose();
+});
+
 test('极致档：场景先画进 HDR 缓冲，再算遮蔽、合成、输出到屏幕；换档位时把缓冲放掉', () => {
   const { env, renderer } = fakeEnvironment();
   env.setQuality(resolveQuality({ preset: 'ultra' }));
