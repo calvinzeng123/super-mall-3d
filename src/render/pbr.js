@@ -531,10 +531,10 @@ function gameGrime(v) {
   return `${GRIME.replace(/wdGrime/g, 'wdG')}
     ${macro2Chunk(v)}
     float wdDampH = 0.3 + 0.85 * wdN2.g;
-    float wdDampW = (1.0 - smoothstep(wdDampH - 0.1, wdDampH, wdH)) * smoothstep(0.4, 0.6, wdM.g) * wdWall * wdIn;
-    float wdTideL = smoothstep(wdDampH - 0.12, wdDampH - 0.03, wdH) * wdDampW;
+    float wdDampW = (1.0 - smoothstep(wdDampH - 0.18, wdDampH, wdH)) * smoothstep(0.4, 0.6, wdM.g) * wdWall * wdIn;
+    float wdTideL = smoothstep(wdDampH - 0.16, wdDampH - 0.04, wdH) * wdDampW;
     float wdLeak = wdM.b * wdWall * (0.35 + 0.65 * smoothstep(0.4, 2.4, wdH));
-    float wdSoot = smoothstep(0.86, 0.97, wdN2.r) * max(wdWall * smoothstep(0.2, 2.4, wdH), wdDown);
+    float wdSoot = smoothstep(0.88, 0.99, wdN2.r) * max(wdWall * smoothstep(0.2, 2.4, wdH), wdDown * 0.4);
     float wdPath = (1.0 - smoothstep(0.12, 0.4, wdM.a)) * wdUp;
     ${pud > 0 ? `// 积水（只在停电时）：f 是积水场，水洼外面一圈湿印子，再外面一圈泥
     float wdPf = wdN2.g * ${f3(P.mix)} + wdN2.a * ${f3(1 - P.mix)};
@@ -547,14 +547,15 @@ function gameGrime(v) {
     // 自带贴图的楼面：贴图深的颗粒、缝（石子、砖缝）粗一点、浅的光一点——手电的高光在地上是碎的（贴图颜色已经乘过材质色，除回去）
     float wdTexL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(dot(diffuse, vec3(0.2126, 0.7152, 0.0722)), 0.02);
     wdRough += (0.73 - wdTexL) * 0.5 * wdG;` : `
-    // 朝上的漆面磨穿：车道的标线、地坪漆、台面上一块块磨掉了漆，露出底下灰色的水泥（按 11 厘米的格子碎开，边缘不规则）
-    float wdScuff = smoothstep(0.62, 0.9, wdN2.r * 0.55 + wdHash(floor(wdP * 9.0)) * 0.45) * wdUp * wdG;
+    // 朝上的漆面磨穿：车道的标线、地坪漆、台面上一块块磨掉了漆，露出底下灰色的水泥（大块噪声和 30 厘米上下的值噪声各一半，边缘不规则；只算朝上的像素）
+    float wdScuff = 0.0;
+    if (wdUp > 0.5) wdScuff = smoothstep(0.6, 0.85, wdN2.r * 0.5 + wdVnoise(wdP * 3.1 + vec2(1.3, 7.7)).x * 0.5) * wdUp * wdG;
     wdBare = wdScuff * 0.75;
     wdRough += wdScuff * 0.2;`}
-    wdMul *= mix(vec3(1.0), vec3(0.62, 0.62, 0.6), wdDampW * wdGrime);
-    wdMul *= mix(vec3(1.0), vec3(0.62, 0.52, 0.4), wdTideL * wdGrime * 0.8);
+    wdMul *= mix(vec3(1.0), vec3(0.7, 0.7, 0.68), wdDampW * wdGrime);
+    wdMul *= mix(vec3(1.0), vec3(0.66, 0.56, 0.44), wdTideL * wdGrime * 0.7);
     wdMul *= mix(vec3(1.0), vec3(0.55, 0.5, 0.44), wdLeak * wdGrime * 0.8);
-    wdMul *= mix(vec3(1.0), vec3(0.18, 0.17, 0.16), wdSoot * wdGrime * 0.85);
+    wdMul *= mix(vec3(1.0), vec3(0.26, 0.24, 0.22), wdSoot * wdGrime * 0.7);
     wdRough += ((wdN2.a - 0.5) * 0.4 + (wdM.r - 0.5) * 0.2 - wdPath * 0.18) * wdG
       + (0.25 * wdSoot - 0.35 * wdDampW - 0.3 * wdLeak) * wdGrime;`;
 }
@@ -562,11 +563,11 @@ function gameGrime(v) {
 const GAME_ROUGH = `
     roughnessFactor = min(roughnessFactor, mix(1.0, ${f3(PUDDLE.dampRough)}, wdDampF));
     roughnessFactor = mix(roughnessFactor, ${f3(PUDDLE.rough)}, wdPud);`;
-/** 游戏版的法线：水面把细节法线抹平（回到几何法线），再加一点点水纹（几厘米的波，幅度 3.5%），手电的反光不是一个死板的镜面点 */
+/** 游戏版的法线：水面把细节法线抹平（回到几何法线），再加一点点水纹（波长 1.5 米上下、幅度 1.2%）——反光是一道微微弯的亮影，不是死板的镜面点，也不碎成锡纸 */
 const GAME_NORMAL = `
     if (wdPud > 0.001) {
-      vec2 wdRp = vDetailPos.xz * 7.0;
-      vec2 wdRi = vec2(sin(wdRp.x + 1.7 * sin(wdRp.y * 0.7)), sin(wdRp.y * 1.3 + 1.3 * sin(wdRp.x * 0.6))) * 0.035;
+      vec2 wdRp = vDetailPos.xz * 4.0;
+      vec2 wdRi = vec2(sin(wdRp.x + 1.7 * sin(wdRp.y * 0.7)), sin(wdRp.y * 1.3 + 1.3 * sin(wdRp.x * 0.6))) * 0.012;
       normal = normalize(mix(normal, nonPerturbedNormal, wdPud) + (viewMatrix * vec4(wdRi.x, 0.0, wdRi.y, 0.0)).xyz * wdPud);
     }`;
 
