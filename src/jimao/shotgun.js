@@ -19,7 +19,7 @@ export const SHOTGUN = Object.freeze({ name: 'S12 霰弹枪', tube: 6, reserve: 
   pump: 0.62, reloadIn: 0.36, reloadShell: 0.46, reloadOut: 0.3, rack: 0.5, adsRate: 5.2, push: 9, pushPer: 0.34, recoil: 0.05, noise: 12 });
 /** 腰射 / 开镜时模型原点在镜头前的位置（开镜：脸贴着枪托，托底在眼睛后面一点、眼睛比机匣顶高 7 毫米，顺着机匣顶看得见枪管头上的准星——
 以前机匣在眼前 0.42 米、眼睛和准星一样高，机匣后脸正好挡住准星，屏幕正中只看得见一截枪托和机匣屁股）；muzzle：枪口；eject：抛壳口（右侧）；port：装弹口外面那一点（霰弹从这儿往前上方推进去） */
-export const SHOTGUN_VIEW = Object.freeze({ hip: Object.freeze([0.132, -0.118, -0.4]), ads: Object.freeze([0, -(S12.recvTop + 0.007), -0.29]),
+export const SHOTGUN_VIEW = Object.freeze({ hip: Object.freeze([0.132, -0.118, -0.4]), ads: Object.freeze([0, -(S12.recvTop + 0.007), -0.29]), adsPitch: 0.1,
   muzzle: Object.freeze([0, S12.barrelY, S12.muzzleZ]), eject: Object.freeze([S12.recvHalf + 0.004, 0.01, -0.04]), port: Object.freeze([0, S12.recvBottom - 0.014, 0.004]) });
 /**
  * 左手：fore 托着泵时相对步枪护木那个位置再挪多少（泵比步枪的护木靠前、靠下）；pouch 腰间（画面外左下，相对托泵的位置）；
@@ -268,7 +268,10 @@ export function createShotgun(G, { camera, layer = 0, cloneHand = null, V = SHOT
       root.position.y += -Math.abs(Math.cos(S.bob)) * 0.0036 * amt - S.swayY * 0.4 - 0.04 * S.sprint + 0.035 * tilt + 0.014 * S.kick - 0.012 * dip + Math.sin(S.time * 1.7) * 0.0014 * calm;
       root.position.z += 0.07 * S.kick + 0.03 * S.sprint + 0.012 * dip;
       e1.set(0.13 * S.kick + 0.3 * S.sprint + 0.2 * tilt - S.swayY * 0.6 - 0.035 * dip, S.swayX * 0.9 + 0.3 * S.sprint + 0.045 * (1 - S.ads) + 0.1 * tilt, 0.62 * tilt + S.swayX * 0.4 - 0.12 * S.sprint - 0.07 * dip);
+      e1.x += (V.adsPitch || 0) * S.ads;
       root.quaternion.setFromEuler(e1);
+      // 开镜时枪口往上抬一点、绕准星转（准星不动）：枪托顺势沉下去，不再一整块木头竖在屏幕正下方（像真枪托的落差）
+      if (V.adsPitch && S.ads > 0) { const a = V.adsPitch * S.ads, c = Math.cos(a), s = Math.sin(a), by = S12.beadY, bz = S12.beadZ; root.position.y += by - (by * c - bz * s); root.position.z += bz - (by * s + bz * c); }
     },
     reset() { logic.reset(); Object.assign(S, { cool: 0, ads: 0, adsLin: 0, kick: 0, kickV: 0, flashT: 0, sprint: 0, tilt: 0 }); flash.visible = false; pump.position.z = 0; bolt.position.z = 0; shell.visible = false; },
     /** 捡到霰弹：加 n 发（封顶）。返回实际加了几发 */
