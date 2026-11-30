@@ -58,6 +58,9 @@ import { returnToTitle } from '../title/route.js';
 import { createHome, HOME_CSS } from './home.js';
 import { createCoopRules, RULES_CSS } from './coop/rules.js';
 import { createPerks } from './perk-run.js'; // [perks] 通关技能（第十轮）
+import { createDust } from './atmosphere.js'; // 停电里的空气：手电光柱（雾片段补丁，导入时打上）、灰尘
+import { createSquadTorches } from './squad-torches.js';
+import { createEmergencyLights } from './emergency-lights.js';
 
 /** 标题是四个字（原游戏是两个字）：字号收小、不换行，手机横屏按高度算 */
 const TITLE_CSS = `
@@ -448,6 +451,8 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       if (bars) { try { bars.enabled = !!siege?.enabled && !director.riding; bars.update(dt); } catch (e) { fail('bars', e, '血条出错'); } }
       // 雾：坐上直升机全退远；站在撤离那栋楼的屋面上（露天，守屋顶等飞机）退远一大半——不然三十米外楼梯口涌出来的尸群糊在雾里
       blackout.enabled = !!siege?.enabled; blackout.open = director.riding ? 1 : siege?.onRoof?.() ? 0.7 : 0; blackout.update(dt);
+      // 停电里的灯光（都只是画面，各台机器自己画）：灰尘、队友的手电、沿路的应急灯
+      try { dust.update(rawDt, blackout.level); squadTorches?.update(rawDt); emergency?.update(rawDt); } catch (e) { fail('lights', e, '停电灯光出错'); }
       // 丧尸围城里商场没有逛街的路人了（那些人就是丧尸）；切回零点突围把人群按画质设置放回来
       { const pq = app.ctx?.peopleQuality, want = siege?.enabled ? 0 : null;
         if (pq && want === 0 && pq.stats.density !== 0) { crowdWas = pq.stats.density; pq.setDensity(0); }
@@ -508,11 +513,20 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   const blackout = createBlackout({ app, scene, camera, viewLayer: VIEW_LAYER });
   let crowdWas = null;
   G.blackout = blackout;
+  // 画质档（流畅 / 均衡 / 精细 / 极致）：手电投影、队友的真灯、应急灯的真灯按它给盏数
+  const tierNow = () => app.ctx?.quality?.tier ?? 'balanced';
+  // 手电照到的灰尘（atmosphere.js）：所有档，流畅档少一半
+  const dust = createDust({ scene, camera, torch: blackout.light, low: tierNow() === 'low' });
+  // 队友的手电（squad-torches.js）：光柱所有档；精细 / 极致档离你最近的两个人各打一盏真灯
+  const squadTorches = squad ? createSquadTorches({ scene, camera, squad, tier: tierNow, level: () => blackout.level }) : null;
+  // 沿路的应急灯（emergency-lights.js）：灯管、出口牌、报警灯、安全点的工作灯；真灯盏数按档（极致 6 / 精细 4 / 均衡 2 / 流畅 0）
+  const emergency = siege ? createEmergencyLights(G, { scene, camera, nav, layout: ctx.layout, explore: () => app.state?.explore, tier: tierNow, level: () => blackout.level }) : null;
+  G.dust = dust; G.squadTorches = squadTorches; G.emergency = emergency;
   const drawView = () => {
     viewCamera.position.copy(camera.position); viewCamera.quaternion.copy(camera.quaternion);
     if (Math.abs(viewCamera.aspect - camera.aspect) > 1e-4) { viewCamera.aspect = camera.aspect; viewCamera.updateProjectionMatrix(); }
     viewLight.update(blackout.level);
-    const undo = blackout.begin(); // 停电时枪也跟着暗（靠手电和枪口火光照亮），不然黑屋子里飘着一把亮枪
+    const undo = blackout.begin({ view: true }); // 停电时枪也跟着暗（靠手电和枪口火光照亮），不然黑屋子里飘着一把亮枪
     const auto = renderer.autoClear, envI = scene.environmentIntensity, fog = scene.fog;
     renderer.autoClear = false; renderer.clearDepth();
     scene.environmentIntensity = undo ? Math.max(0.42, scene.environmentIntensity * 2.4) : Math.max(1.1, envI * 2.4); scene.fog = null;
@@ -619,7 +633,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       bgStop(); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', bgSync);
       for (const f of [drawView, finish]) ctx.afterRender.splice(ctx.afterRender.indexOf(f), 1);
       env.render = baseRender; grade.dispose(); tuning.dispose(); layoutEditor.dispose(); hudLayout.dispose(); keybinds.dispose(); diag.dispose(); stick.dispose();
-      if (gunTimer) clearInterval(gunTimer); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); perks.dispose(); home.dispose(); settingsPage?.dispose(); coop?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();
+      if (gunTimer) clearInterval(gunTimer); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); perks.dispose(); home.dispose(); settingsPage?.dispose(); coop?.dispose(); dust.dispose(); squadTorches?.dispose(); emergency?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();
     },
   };
 }
