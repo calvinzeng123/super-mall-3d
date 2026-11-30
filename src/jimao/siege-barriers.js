@@ -12,7 +12,7 @@ import { toW } from '../layout/geom.js';
 import { clearPathfindingCache, forgetPathfindingFloor } from '../fps/pathfinding.js';
 import { slatTexture, DEFENSE } from './siege-defense.js';
 import { propMats } from './siege-props.js';
-import { detailFor, detailSurfaces } from '../render/pbr.js';
+import { worldWear } from '../render/pbr.js';
 
 /**
  * rise / fall：卷上去、落下来各要几秒；hold：按住撬的时候最多抬到几成（松手往回落）；
@@ -122,7 +122,7 @@ export function createBarriers(G, { nav, scene, B = BARRIER } = {}) {
     base ||= slatTexture();
     const map = base ? base.clone() : null; if (map) { map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(1, h / DEFENSE.seal.slat); map.needsUpdate = true; }
     const cm = new THREE.MeshStandardMaterial({ map, color: map ? (fire ? 0xe6dccd : 0xffffff) : (fire ? 0x9a8f80 : 0x7f858c), roughness: 0.55, metalness: 0.6, name: 'barrier-curtain' });
-    detailFor(cm, detailSurfaces(), 'propMetal'); // 帘片上的划痕、锈迹、墙根那圈脏（游戏模式的材质库给贴图；没有就原样）
+    worldWear(cm); // 帘片贴图本身有纹：只叠停电污垢（底下一圈脏、流痕），不多取细节贴图——卷帘占一大片屏幕
     const curtain = box(g, cm, len, 1, B.thick, 0, h / 2, 0); curtain.scale.y = h;
     const bar = new THREE.Group(); g.add(bar);
     box(bar, mats.bar, len, B.bar, B.thick + 0.05, 0, 0, 0);

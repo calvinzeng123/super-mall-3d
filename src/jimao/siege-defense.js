@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toW } from '../layout/geom.js';
 import { sandbagGeometry, DRESS } from './dressing.js';
 import { MEM } from '../render/device.js';
-import { detailFor, detailSurfaces } from '../render/pbr.js';
+import { worldWear } from '../render/pbr.js';
 
 /**
  * seal：卷帘的高度、厚度、离门洞线往里缩多少；slat：一条帘片多高。
@@ -87,7 +87,8 @@ export function buildSeals(scene, segs, S = DEFENSE.seal) {
   }
   const geo = mergeGeometries(parts, false); for (const p of parts) p.dispose();
   const map = slatTexture();
-  const mat = detailFor(new THREE.MeshStandardMaterial({ map, color: map ? 0xffffff : 0x7f858c, roughness: 0.55, metalness: 0.6, name: 'siege-seal' }), detailSurfaces(), 'propMetal');
+  // 落着的卷帘满街都是、占一大片屏幕：帘片贴图本身就有纹，只叠停电污垢（底下一圈脏、流痕；游戏模式才有，平时不多取样）
+  const mat = worldWear(new THREE.MeshStandardMaterial({ map, color: map ? 0xffffff : 0x7f858c, roughness: 0.55, metalness: 0.6, name: 'siege-seal' }));
   const mesh = new THREE.Mesh(geo, mat); mesh.name = '丧尸围城 · 卷帘'; mesh.castShadow = false; mesh.receiveShadow = false; mesh.matrixAutoUpdate = false;
   scene?.add(mesh);
   return { mesh, count: segs.length, dispose() { mesh.removeFromParent(); geo.dispose(); mat.dispose(); map?.dispose(); } };

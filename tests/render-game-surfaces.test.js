@@ -7,7 +7,7 @@ import { MEMORY_PROFILES as M } from '../src/render/device.js';
 import {
   detailVariant, wearVariant, uvVariant, worldDetailChunks, detailFetches, worldDetail, worldWear, detailFor, setDetailGame, detailGame, detailSurfaces,
   DETAIL_SURFACES, UV_SURFACES, PUDDLE, puddleField, puddleAt, macroNoise, carFinish, carFinishChunks, setWorldGrime, setWorldWear, worldWearLevel,
-  worldDetailState, GAME_WEAR, disposeWorldDetail, DETAIL_EYE,
+  worldDetailState, GAME_WEAR, GAME_NEAR, disposeWorldDetail, DETAIL_EYE,
 } from '../src/render/pbr.js';
 import { MaterialLib, FLOOR_PUDDLE } from '../src/render/materials.js';
 import { carGeometry } from '../src/render/build/parking.js';
@@ -61,7 +61,9 @@ test('游戏版：污垢按 max(停电, 平时那层旧)，积水只在停电时
   assert.match(c.pars, /uniform float wdWear;/);
   assert.match(c.color, /float wdG = max\(wdGrime, wdWear\);/);
   assert.match(c.color, /if \(wdG > 0\.001\)/);
-  assert.match(c.color, /wdPud = smoothstep\(.*\) \* wdUp \* wdGrime \* 1\.0000;/, '积水只乘停电，不乘平时那层旧（零点突围白天不积水）');
+  assert.match(c.color, /float wdGn = wdGrime \* wdNear, wdGw = wdG \* wdNear;/);
+  assert.match(c.color, /wdPud = smoothstep\(.*\) \* wdUp \* wdGn \* 1\.0000;/, '积水只乘停电（wdGn），不乘平时那层旧（零点突围白天不积水）');
+  assert.ok(c.color.indexOf(`if (wdDist < ${GAME_NEAR.toFixed(4)})`) < c.color.indexOf('vec4 wdN2'), '第二次取样只在近处');
   assert.match(c.rough, /mix\(roughnessFactor, 0\.0600, wdPud\)/);
   assert.match(c.normal, /nonPerturbedNormal/);
   assert.match(c.lights, /indirectSpecular \*= 1\.0 - 0\.6/, '积水处环境反射压暗（环境图是亮房间，不是这片黑车库）');

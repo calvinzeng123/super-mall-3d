@@ -498,6 +498,8 @@ const APPLY_GAME = APPLY.replace('vec3 wdCol = diffuseColor.rgb * wdMul;', 'vec3
  * 百分位见测试（积水约占地面一成，湿印子再一成多）。
  */
 export const PUDDLE = Object.freeze({ scale: 6.5, mix: 0.7, core: Object.freeze([0.8, 0.84]), rim: Object.freeze([0.68, 0.8]), rough: 0.06, dampRough: 0.34, dark: 0.66, dampDark: 0.8 });
+/** 游戏版的积水、返潮、烟熏、磨穿这些只算多少米以内（再往外 8 米淡出）：远处看不清，省下第二次取样和那一大段算术 */
+export const GAME_NEAR = 32;
 /** 游戏模式平时那层旧有多深（wdWear）：零点突围白天的墙根、地面 */
 export const GAME_WEAR = 0.3;
 /** 积水场（和着色器同一个式子）：g、a 是大块噪声第二次取样的两个通道（0–1）。纯函数 */
@@ -531,8 +533,7 @@ function macro2Chunk(v) {
 /** 游戏版的污垢：原来那段按 wdG（= max(停电, 平时那层旧)）算，再加返潮、漏水、烟熏、积水、常走的路、粗糙度起伏 */
 function gameGrime(v) {
   const P = PUDDLE, pud = +(v.puddle || 0);
-  return `${GRIME.replace(/wdGrime/g, 'wdG')}
-    ${macro2Chunk(v)}
+  const extra = `${macro2Chunk(v)}
     float wdDampH = 0.3 + 0.85 * wdN2.g;
     float wdDampW = (1.0 - smoothstep(wdDampH - 0.18, wdDampH, wdH)) * smoothstep(0.4, 0.6, wdM.g) * wdWall * wdIn;
     float wdTideL = smoothstep(wdDampH - 0.16, wdDampH - 0.04, wdH) * wdDampW;
@@ -560,6 +561,14 @@ function gameGrime(v) {
     wdMul *= mix(vec3(1.0), vec3(0.26, 0.24, 0.22), wdSoot * wdGrime * 0.7);
     wdRough += ((wdN2.a - 0.5) * 0.4 + (wdM.r - 0.5) * 0.2 - wdPath * 0.18) * wdG
       + (0.25 * wdSoot - 0.35 * wdDampW - 0.3 * wdLeak) * wdGrime;`;
+  // 这些只算 NEAR 米以内（24 米起淡出）：远处一个像素盖好几块，水洼、返潮、烟熏都看不清，中庭里抬头一看全是远处的楼板和栏杆——
+  // 白算一次取样加一大段算术（SwiftShader 实测一层守点那一眼每帧多三成多）。远处照旧有原来那层污垢
+  return `${GRIME.replace(/wdGrime/g, 'wdG')}
+    if (wdDist < ${f3(GAME_NEAR)}) {
+      float wdNear = 1.0 - smoothstep(${f3(GAME_NEAR - 8)}, ${f3(GAME_NEAR)}, wdDist);
+      float wdGn = wdGrime * wdNear, wdGw = wdG * wdNear;
+      ${extra.replace(/\bwdGrime\b/g, 'wdGn').replace(/\bwdG\b/g, 'wdGw')}
+    }`;
 }
 /** 游戏版的粗糙度：湿印子最多到 dampRough、水面拉到 rough */
 const GAME_ROUGH = `
