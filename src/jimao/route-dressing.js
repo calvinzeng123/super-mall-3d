@@ -746,8 +746,9 @@ export function* planDressing({ plan, nav, layout, runs = [], rng = Math.random,
   }
 
   // ---- 商场段（武器柜之前的每一步：店里、扶梯口）：比住宅楼轻——零星血滴、散落的纸、一处血手印。放在最后算，不动前面的随机序列 ----
+  // 第十轮加的几步（商场楼顶的天线、车库的巡逻车和那道门）照这个来，也放在最后
   const armsAt = plan.stages.indexOf(arms);
-  for (const st of plan.stages.slice(0, Math.max(0, armsAt))) {
+  for (const st of [...plan.stages.slice(0, Math.max(0, armsAt)), ...plan.stages.filter((s) => s.kind === 'antenna' || s.kind === 'patrol' || s.kind === 'breach')]) {
     const S = P.spot(st.floor, st.site.x, st.site.z, 6);
     if (S) {
       S.floor('drops', 4, { r0: 0.8, r1: 4.5, size: [0.2, 0.28], mode: BLOOD, keep: true });
