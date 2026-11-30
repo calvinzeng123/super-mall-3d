@@ -739,8 +739,14 @@ export function createMissionDirector(G, { scene, layout, nav, J, camera = null,
     if (state.phase === 'none' && m?.type === 'hvt' && !G.game?.run?.allCut && state.boss?.alive) return [{ id: 'boss', short: '首', label: `头目「${m.hvt.name}」`, pos: state.boss.pos.clone().setY(state.boss.pos.y + 2.1), kind: 'hunt' }];
     if (state.phase === 'none' && m?.markers) return m.markers();
     if (state.phase !== 'ride') return [];
+    // 直升机清扫（任务自己给了「飞机上看得见、机枪够得着的」那一份）：每一只一个小红点，role 'target'——不抢「最多三枚 / 四十米内」的名额、不贴边、
+    // 不上指南针（hud-layout.js 的 planMarkers）。编号跟着这一只走（markId），不用它在敌人列表里的下标：列表一删人下标全变，每一枚都得重画
+    if (veh()?.kind === 'helicopter' && rideHooks()?.aimTargets) return roofEnemies().map((e) => ({ id: `tgt-${markId(e)}`, short: '', label: '敌人', pos: e.pos, kind: 'enemy', role: 'target' }));
     return (veh()?.kind === 'helicopter' ? roofEnemies() : alive()).map((e) => ({ id: `tgt-${G.enemies.list.indexOf(e)}`, short: '', label: '敌人', pos: e.pos, kind: 'enemy' }));
   }
+  let markSeq = 0;
+  /** 标记用的编号：同一只丧尸（池子里同一个对象的同一次出场）一直是同一个 */
+  const markId = (e) => { if (e._markGen !== (e.gen ?? e._spawnN ?? 0) || !e._markId) { e._markGen = e.gen ?? e._spawnN ?? 0; e._markId = ++markSeq; } return e._markId; };
   function spawnAt(pos) { try { G.enemies.spawn('soldier', pos, { state: 'alert', target: G.player.pos }); return true; } catch { return false; } }
 
   /** 坐车 / 坐直升机时刷兵：楼顶源源不断涌上来；车前方 28–63 米、路两侧 6–14 米冲出来，被甩在后面 45 米的收掉 */
@@ -950,10 +956,12 @@ export function createMissionDirector(G, { scene, layout, nav, J, camera = null,
     }
     roofGun.update(dt, { active: carGun, firing: carGun && !!(G.input?.down?.('fire') || G.input?.fire), camera,
       targets: carGun ? alive().map((e) => (e._aim ||= new THREE.Vector3()).set(e.pos.x, e.pos.y + 1.15, e.pos.z)) : null });
-    if ((state.markT -= dt) <= 0) {
+    // 直升机清扫的红点每帧对一遍（露出来 / 藏起来当帧就跟上；以前 0.3 秒对一次，藏起来以后红点最多再挂 0.3 秒）
+    const sweepMarks = heliGun && !!rideHooks()?.aimTargets;
+    if ((state.markT -= dt) <= 0 || sweepMarks) {
       state.markT = 0.3;
       const hunt = state.phase === 'none' && !G.game?.run?.allCut && (state.mission?.type === 'eliminate' || state.mission?.type === 'hold');
-      const sig = heliGun ? roofEnemies().map((e) => G.enemies.list.indexOf(e)).join(',') : carGun || hunt ? alive().map((e) => G.enemies.list.indexOf(e)).join(',') : '';
+      const sig = sweepMarks ? roofEnemies().map(markId).join(',') : heliGun ? roofEnemies().map((e) => G.enemies.list.indexOf(e)).join(',') : carGun || hunt ? alive().map((e) => G.enemies.list.indexOf(e)).join(',') : '';
       if (sig !== state.markSig) { state.markSig = sig; G.game?.refreshObjective?.(); }
     }
     if (state.phase === 'board') {

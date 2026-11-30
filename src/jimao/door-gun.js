@@ -202,7 +202,7 @@ export function createDoorGun(G, mount, { label = 'M134 舱门机枪', post, dro
   /** 人眼在哪（最近一次 update 给的镜头；还没给过就用枪架） */
   function eye(out = new THREE.Vector3()) { return cam ? cam.getWorldPosition(out) : mount.getWorldPosition(out); }
   /** 这一点枪转得过去（在射界里）：HUD 标记、辅助瞄准、丧尸能不能打飞机都按这一条（siege.js 的 exposed） */
-  function canAim(point, from = null) { mount.getWorldQuaternion(mq); return inGunArc(aimAngles(mq, from || eye(me), point, ma), 0.03, 150, C); }
+  function canAim(point, from = null, margin = 0.03) { mount.getWorldQuaternion(mq); return inGunArc(aimAngles(mq, from || eye(me), point, ma), margin, 150, C); } // margin：射界边上让多少（清扫时已经露出来的用 0：贴着边不来回跳）
 
   function update(dt, { active: on = false, firing = false, camera = null, targets = null } = {}) {
     active = on; hud.show(on); if (camera) cam = camera;

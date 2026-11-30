@@ -162,3 +162,13 @@ test('无线电字幕：一句话打完、停 RADIO_HOLD 秒（游戏时间）�
     L.dispose();
   } finally { Object.assign(globalThis, keep); }
 });
+
+test('直升机清扫的红点（role target）：给进来的每一只都画小红点——不抢「最多三枚 / 四十米内」的名额、准星附近不淡掉、不当当前目标；出了屏幕的不画', () => {
+  const view = { w: 1280, h: 720 };
+  const marks = [{ role: 'objective', d: 30, x: 640, y: 200 }, ...Array.from({ length: 9 }, (_, i) => ({ role: 'target', d: 60 + i * 10, x: 200 + i * 100, y: 360 })), { role: 'target', d: 50, x: 640, y: 360 }, { role: 'target', d: 40, x: -50, y: 300, off: true }];
+  const r = planMarkers(marks, view);
+  assert.equal(r[0].primary, true, '当前目标还是任务目标');
+  const t = r.slice(1, 11);
+  assert.ok(t.every((q) => q.world === 'icon' && !q.aim && !q.primary && !q.compass), JSON.stringify(t));
+  assert.equal(r[11].world, 'hide', '屏幕外的不画');
+});
