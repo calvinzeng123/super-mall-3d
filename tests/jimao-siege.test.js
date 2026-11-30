@@ -29,8 +29,8 @@ import { ROOF_GUN, siteGeom, blockNav, unblockNav, segDist2 } from '../src/jimao
 const L = buildPlayableLayout({ mode: 'arcade' }), nav = buildNav(L, { gates: 'open' }), runs = stairRuns(nav);
 const seq = (seed) => { let s = seed; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); for (let i = 0; i < 5; i++) r(); return r; };
 const elev = (id) => L.levels.find((l) => l.id === id).elev;
-// 一局的步骤（第十轮：一层守点之后加了地下车库那两步——巡逻车拿霰弹枪、轰开去那栋楼路上的门；见 jimao-siege-garage.test.js）
-const STAGE_KINDS = Object.freeze(['crank', 'shutter', 'crowbar', 'rescue', 'escort', 'pry', 'sneak', 'pistol', 'note', 'card', 'fuel', 'gen', 'open', 'locker', 'holdout', 'patrol', 'breach', 'switch', 'tool', 'gate', 'tool', 'gate', 'tool', 'gate', 'flare']);
+// 一局的步骤（第十轮：一层守点之后加了商场楼顶架天线、地下车库那两步——巡逻车拿霰弹枪、轰开去那栋楼路上的门；见 jimao-siege-garage.test.js）
+const STAGE_KINDS = Object.freeze(['crank', 'shutter', 'crowbar', 'rescue', 'escort', 'pry', 'sneak', 'pistol', 'note', 'card', 'fuel', 'gen', 'open', 'locker', 'holdout', 'antenna', 'patrol', 'breach', 'switch', 'tool', 'gate', 'tool', 'gate', 'tool', 'gate', 'flare']);
 
 test('抽一局：武器柜 → 合闸 → 三道关（各一件工具、一处关卡）→ 信号弹；三道关种类不同、楼层一道比一道高，每一步的位置都在那一层的空地上', () => {
   const seen = new Set();
@@ -1208,8 +1208,8 @@ test('队友被巨尸拍飞：掉 28 血、往后滑出去几米、躺一秒多�
 test('商场段：锁在三层的店里 → 手摇柄、摇开卷帘 → 撬棍、撬开扶梯口 → 二层：手枪、值班表、三个储物柜选对的、发电机守 25 秒、按开卷帘 → 一层武器柜；一步放开一片', () => {
   const { G, siege, zombies, begin, cut, run, player, msgs } = sworld();
   const m = begin(), S = siege.state, plan = m.plan, M = plan.mall, at = plan.stageOf;
-  assert.deepEqual(plan.stages.slice(0, 18).map((s) => s.id), ['crank', 'exit', 'crowbar', 'rescue', 'escort', 'pry', 'sneak', 'pistol', 'note', 'card', 'fuel', 'gen', 'open', 'arms', 'holdout', 'patrol', 'breach0', 'power']);
-  assert.equal(plan.armsStage, 13); assert.equal(plan.powerStage, 17);
+  assert.deepEqual(plan.stages.slice(0, 19).map((s) => s.id), ['crank', 'exit', 'crowbar', 'rescue', 'escort', 'pry', 'sneak', 'pistol', 'note', 'card', 'fuel', 'gen', 'open', 'arms', 'holdout', 'antenna', 'patrol', 'breach0', 'power']);
+  assert.equal(plan.armsStage, 13); assert.equal(plan.powerStage, 18);
   // 开局在三层那家店里；每一步都站得住；三层的在三层、二层的在二层
   assert.equal(M.start.floor, 'P1-3F'); assert.ok(pointInPoly([M.start.x, M.start.z], M.shop.poly), '开局点在店里'); assert.ok(m.start.pos.y > 10);
   for (const st of plan.stages.slice(0, at('arms'))) { const q = landAt(nav, st.site.x, st.site.z, st.site.y + 0.6); assert.ok(q && q.floor === st.floor && clear(nav, q), `${st.id} 站得住`); assert.ok(st.text && st.hud && st.verb); }
@@ -1348,10 +1348,10 @@ test('商场段的新玩法：救人以后护送到扶梯口才算完；潜行�
   { const back = player.pos.clone(); player.pos.x += 3; run(0.2); assert.equal(S.carry, false); player.pos.copy(back); run(0.2); assert.equal(S.carry, true, '走开再回到桶跟前：抬起来了'); }
   cut(1); run(0.2); assert.equal(S.carry, false, '加了油：桶放下了'); assert.equal(S.stage, at('open'));
   // 一层守点：开始以后倒计时，没撬开合闸那一步锁着；三个方向轮流来
-  cut(at('holdout') + 1 - S.stage); run(0.2); assert.equal(S.stage, at('patrol'));
-  assert.ok(S.holdT > SIEGE.holdout.seconds - 1); assert.equal(m.objectives[at('patrol')].locked, true, '后门没撬开：下一步（车库的巡逻车）锁着'); assert.ok(S.holdDirs.length >= 2, `${S.holdDirs.length} 个方向`);
+  cut(at('holdout') + 1 - S.stage); run(0.2); assert.equal(S.stage, at('antenna'));
+  assert.ok(S.holdT > SIEGE.holdout.seconds - 1); assert.equal(m.objectives[at('antenna')].locked, true, '后门没撬开：下一步（楼顶的天线）锁着'); assert.ok(S.holdDirs.length >= 2, `${S.holdDirs.length} 个方向`);
   const h0 = zombies.alive().filter((z) => z.hunt).length; run(SIEGE.holdout.every + 1); assert.ok(zombies.alive().filter((z) => z.hunt).length > h0, '一拨来了');
-  run(SIEGE.holdout.seconds); assert.equal(S.holdT, 0); assert.equal(m.objectives[at('patrol')].locked, false); assert.ok(msgs.some((t) => /卷帘撬开了/.test(t)));
+  run(SIEGE.holdout.seconds); assert.equal(S.holdT, 0); assert.equal(m.objectives[at('antenna')].locked, false); assert.ok(msgs.some((t) => /卷帘撬开了/.test(t)));
 });
 
 // ---- 清扫：楼里、楼梯间里的看不见也打不着，也打不着飞机 ----

@@ -14,6 +14,8 @@ import { GARAGE, garageStages, carPoly, patrolCarModel } from '../src/jimao/sieg
 import { BREACH, blastDamage, blastsToBreak, breachRay, segPoint, buildBreach, createBreaches } from '../src/jimao/siege-breach.js';
 import { releaseBarrierWalls } from '../src/jimao/siege-barriers.js';
 import { tapStage } from '../src/jimao/pickup.js';
+import { MALLROOF, roofStages, skylightPoly, antennaModel } from '../src/jimao/siege-mallroof.js';
+import { pointInPoly } from '../src/layout/geom.js';
 
 const L = buildPlayableLayout({ mode: 'arcade' }), nav = buildNav(L, { gates: 'open' }), runs = stairRuns(nav);
 const seq = (seed) => { let s = seed; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647); for (let i = 0; i < 5; i++) r(); return r; };
@@ -106,8 +108,8 @@ test('障碍本身：关着挡人、挡子弹；霰弹一枪掉一截（零件�
 test('抽一局（两栋楼、很多种子）：守点之后是巡逻车、轰门，再合闸；巡逻车停在楼梯口外的车道上，车尾站得住、车身四角都在车库地面上；门在去那栋楼的路上', () => {
   for (const T of [TOWERS.A, TOWERS.T1]) for (const seed of [1, 2, 3, 7, 21, 99, 1234, 4321, 777, 2024, 31337, 5]) {
     const plan = siegePlan(seq(seed), L, nav, runs, T), at = plan.stageOf, ks = plan.stages.map((s) => s.kind);
-    assert.deepEqual(ks.slice(at('holdout'), at('power') + 1), ['holdout', 'patrol', 'breach', 'switch'], `${T.id} ${seed}`);
-    assert.equal(plan.powerStage, at('holdout') + 3); for (const g of plan.gates) assert.equal(plan.stages[g.stage].kind, 'gate', '三道关的步数跟着挪');
+    assert.deepEqual(ks.slice(at('holdout'), at('power') + 1), ['holdout', 'antenna', 'patrol', 'breach', 'switch'], `${T.id} ${seed}`);
+    assert.equal(plan.powerStage, at('holdout') + 4); for (const g of plan.gates) assert.equal(plan.stages[g.stage].kind, 'gate', '三道关的步数跟着挪');
     const car = plan.garage.car, pst = plan.stages[at('patrol')], bst = plan.stages[at('breach0')];
     assert.equal(pst.floor, GARAGE.floor); assert.ok(tapStage(pst), '开后备箱点一下'); assert.equal(pst.save, '地下车库');
     for (const [x, z] of carPoly(car, car.yaw, -0.35)) { const q = landAt(nav, x, z, -8.4 + 0.6); assert.ok(q && q.floor === GARAGE.floor && clear(nav, q), `车身 ${x.toFixed(1)},${z.toFixed(1)}`); }
@@ -129,7 +131,7 @@ for (const T of [TOWERS.A, TOWERS.T1]) test(`走得通（${T.name}，游戏里�
   const w = world(7, T.id), { plan, siege } = w, st = (id) => plan.stages[plan.stageOf(id)];
   try {
     assert.ok(stairLanding('P1-W-ST-B1-B1M-landing-1') && stairLanding('P1-W-ST-B1M-1F-landing-1') && !stairLanding('P1-W-ST-B2-B1-landing-1') && !stairLanding('P1-W-STL-B1-B1M-landing-1'));
-    const hold = route(at(st('holdout')), at(st('patrol'))); assert.ok(hold, '守点 → 巡逻车');
+    const hold = route(at(st('antenna')), at(st('patrol'))); assert.ok(hold, '楼顶天线 → 一路下到车库的巡逻车');
     assert.ok(hold.some((q) => stairLanding(q.floor)), '走的是保安室后面那部楼梯');
     assert.ok(route(at(st('patrol')), at(st('breach0'))), '巡逻车 → 门跟前（车身挡着也绕得过去）');
     assert.equal(route(at(st('breach0')), at(st('power'))), null, '门关着：到不了合闸那儿');
@@ -199,4 +201,57 @@ test('联机：客户端跟上主机的步数一路过车库（拿到霰弹枪�
     assert.ok(hb.broken, `房主那边轰开了（木板贴着一枪，hp ${hb.hp}）`); both(0.4);
     assert.ok(cb.broken, '客户端照快照轰开'); assert.equal(host.siege.state.stage, at('power')); assert.equal(cl.siege.state.stage, at('power'), '两边都到合闸');
   } finally { host.siege.reset(); cl.siege.reset(); releaseBarrierWalls(nav); }
+});
+
+test('商场楼顶（两栋楼、很多种子）：守点之后先上楼顶架天线——天线立在中庭大天窗边上、屋面上站得住、离楼梯口二三十米；天窗一圈有几十处翻上来的点，都在屋面上、贴着天窗', () => {
+  const poly = skylightPoly(L); assert.ok(poly && poly.length > 10, '屋面导航里有中庭大天窗');
+  const stop = nav.links.find((l) => l.id === MALLROOF.stair).stops.find((s) => s.floor === MALLROOF.floor), y = nav.floors.get(MALLROOF.floor).y;
+  const edge = (x, z) => Math.min(...poly.map((a, i) => { const b = poly[(i + 1) % poly.length]; return segPoint({ x0: a[0], z0: a[1], x1: b[0], z1: b[1] }, x, z).d; }));
+  for (const T of [TOWERS.A, TOWERS.T1]) for (const seed of [1, 2, 3, 7, 21, 99, 1234, 4321, 777, 2024, 31337, 5]) {
+    const plan = siegePlan(seq(seed), L, nav, runs, T), at = plan.stageOf, st = plan.stages[at('antenna')];
+    assert.equal(at('antenna'), at('holdout') + 1); assert.equal(st.floor, MALLROOF.floor); assert.equal(st.save, '商场楼顶'); assert.equal(tapStage(st), false, '启动天线要按住');
+    const q = landAt(nav, st.site.x, st.site.z, y + 0.6); assert.ok(q && q.floor === MALLROOF.floor && clear(nav, q), `${T.id} ${seed} 天线跟前站得住`);
+    const d = Math.hypot(st.site.x - stop.x, st.site.z - stop.z); assert.ok(d >= MALLROOF.site.lo && d <= MALLROOF.site.hi, `离楼梯口 ${d.toFixed(1)} 米`);
+    assert.ok(edge(st.site.x, st.site.z) < MALLROOF.site.out + 0.6 && !pointInPoly([st.site.x, st.site.z], poly), '贴着天窗、不在天窗里');
+    assert.ok(plan.roof.rim.length >= 20); for (const r of plan.roof.rim) { const w = landAt(nav, r.x, r.z, y + 0.6); assert.ok(w && w.floor === MALLROOF.floor && edge(r.x, r.z) < MALLROOF.rim.out + 0.6); }
+    assert.ok(/天线/.test(st.text) && /楼顶/.test(st.text) && new RegExp(T.name).test(st.text), '说清楚为什么要上去');
+  }
+  const g = antennaModel(); g.userData.setState('cut'); for (let i = 0; i < 10; i++) g.userData.tick(0.1, 1.2, 1); near(g.userData.head.rotation.y, 1.2, 1e-9, '天线转到那栋楼'); g.userData.setState('in'); g.userData.tick(0.1, 1.2, 1); assert.equal(g.userData.head.rotation.y, 0);
+});
+
+for (const T of [TOWERS.A, TOWERS.T1]) test(`楼顶走得通（${T.name}）：一层守点 → 保安室后面那部楼梯一路上到屋面的天线；天线 → 原路下到车库的巡逻车；经过的二到六层楼梯口算在范围里，那几层别处不算`, () => {
+  const w = world(3, T.id), { plan, siege } = w, st = (id) => plan.stages[plan.stageOf(id)];
+  try {
+    const up = route(at(st('holdout')), at(st('antenna'))); assert.ok(up, '守点 → 楼顶天线');
+    assert.ok(up.some((q) => stairLanding(q.floor)) && up.some((q) => String(q.floor).startsWith('P1-W-ST-6F-RF')), '走的是那部楼梯');
+    assert.ok(route(at(st('antenna')), at(st('patrol'))), '天线 → 车库');
+    w.cut(plan.stageOf('holdout') + 1); w.run(0.1);
+    const s4 = nav.links.find((l) => l.id === MALLROOF.stair).stops.find((q) => q.floor === 'P1-4F');
+    assert.equal(siege.inArea({ floor: 'P1-4F', x: s4.x + 1, z: s4.z }, 3), true, '四层楼梯口');
+    assert.equal(siege.inArea({ floor: 'P1-4F', x: s4.x + 20, z: s4.z }, 3), false, '四层别处');
+    assert.equal(siege.inArea({ floor: MALLROOF.floor, x: st('antenna').site.x, z: st('antenna').site.z }, 3), true, '屋面');
+  } finally { w.siege.reset(); releaseBarrierWalls(nav); }
+});
+
+test('楼顶一步步来：人上到屋面，天线周围看不见的地方游荡着几只，清掉才启动得了；启动以后守 30 秒（下一步锁着、尸群从天窗边上翻上来、天线转过去），守完记安全点「商场楼顶」', () => {
+  const w = world(7, 'A'), { G, siege, plan, cut, run, msgs, director } = w, at = plan.stageOf, i = at('antenna'), site = plan.stages[i].site;
+  try {
+    cut(i); run(0.1); assert.equal(siege.state.stage, i); assert.equal(siege.state.guards, null, '人还没上来：不摆');
+    siege.state.holdT = 0; // 一层守点的倒计时（跳步过来的，不等它）
+    G.player.pos.set(site.x + 6, site.y, site.z + 6); run(0.2, true);
+    assert.ok(siege.state.guards?.length >= 3, `天线周围摆了 ${siege.state.guards?.length} 只`);
+    for (const z of siege.state.guards) { const d = Math.hypot(z.pos.x - site.x, z.pos.z - site.z); assert.ok(d >= MALLROOF.guards.near - 0.5 && d <= MALLROOF.guards.far + 0.5, `离天线 ${d.toFixed(1)} 米`); assert.ok(!z.hunt, '在游荡、没认定人'); }
+    const o = w.m.objectives[i]; run(0.1, true); assert.equal(o.locked, siege.state.guards.some((z) => z.alive && Math.hypot(z.pos.x - site.x, z.pos.z - site.z) < MALLROOF.guards.clear), '天线跟前有活的就锁着');
+    for (const z of siege.state.guards) z._deactivate(); run(0.1, true); assert.equal(o.locked, false, '清掉了能启动');
+    const born = []; { const sp = G.enemies.spawn.bind(G.enemies); G.enemies.spawn = (t, pos, op) => { const z = sp(t, pos, op); if (z) born.push(pos.clone()); return z; }; }
+    cut(1); run(0.2, true); assert.ok(siege.state.antT > MALLROOF.hold.seconds - 1); assert.equal(w.m.objectives[i + 1].locked, true, '守着的时候下一步锁着');
+    run(MALLROOF.hold.every * 2 + 0.5, true);
+    const rim = born.filter((b) => plan.roof.rim.some((r) => Math.hypot(r.x - b.x, r.z - b.z) < 0.5)); // 平时零零星星补的不算
+    assert.ok(rim.length >= MALLROOF.hold.each * 2, `天窗边上翻上来 ${rim.length} 只（一共出来 ${born.length} 只）`);
+    for (const b of rim) assert.ok(Math.hypot(b.x - G.player.pos.x, b.z - G.player.pos.z) > MALLROOF.hold.near - 0.1, '不在人跟前冒出来');
+    assert.ok(msgs.some((t) => /天窗那边爬上来了/.test(t)));
+    run(MALLROOF.hold.seconds, false);
+    assert.equal(siege.state.antT, 0); assert.equal(director.state.checkpoint?.label, '商场楼顶'); assert.equal(director.state.checkpoint.stage, i + 1);
+    assert.equal(w.m.objectives[i + 1].locked, false); assert.ok(msgs.some((t) => /信号发出去了/.test(t)));
+  } finally { w.siege.reset(); releaseBarrierWalls(nav); }
 });
