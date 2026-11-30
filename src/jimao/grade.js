@@ -57,7 +57,8 @@ export const GRADE_TIERS = fz({
   ultra: fz({ bloom: 5, ao: 1, sharpen: 0.05, ca: 0.0015 }),
 });
 /** 遮蔽：取样半径（米，墙角、柱脚、脚下那一圈）、压暗程度、GTAO 每像素取样数和降噪取样数 */
-export const GRADE_AO = fz({ radius: 0.8, intensity: 0.85, samples: 12, denoise: 8 });
+// 第一版 0.8 米 / 0.85 在截图里几乎看不出（夜里大半是手电直射光，遮蔽只压一层）：半径放到 1 米、合成时取平方，柱脚、箱子底、脚下那一圈才压得出来
+export const GRADE_AO = fz({ radius: 1, intensity: 1, samples: 12, denoise: 8 });
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -148,7 +149,8 @@ void main() {
   if (ca > 1e-4) { vec2 off = c * r2 * ca; col.r += texture2D(tScene, vUv + off).r - base.r; col.b += texture2D(tScene, vUv - off).b - base.b; }
   #ifdef AO
   // 枪那一层画之前清过深度：深度 < 1 的是枪，不压遮蔽
-  col *= texture2D(tDepth, vUv).x < 1.0 ? 1.0 : mix(1.0, texture2D(tAo, vUv).r, uAoAmt);
+  float ao = texture2D(tAo, vUv).r;
+  col *= texture2D(tDepth, vUv).x < 1.0 ? 1.0 : mix(1.0, ao * ao, uAoAmt);
   #endif
   col *= uExposure;
   #ifdef BLOOM
