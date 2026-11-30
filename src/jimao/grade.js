@@ -118,12 +118,13 @@ uniform sampler2D tBloom; uniform float uBloom;
 uniform sampler2D tAo, tDepth; uniform float uAoAmt;
 #endif
 uniform vec2 uTexel;
-uniform float uAspect, uDamage, uLowHealth, uAds, uFlash, uFade, uSaturation, uCA, uTime, uSharpen;
+uniform float uAspect, uDamage, uLowHealth, uAds, uFlash, uFadeK, uSaturation, uCA, uTime, uSharpen;
 uniform float uExposure, uSat, uShadowSat, uContrast, uPivot, uVignette, uVigInner, uGrain;
 uniform vec4 uCurve; uniform vec3 uLift, uGammaInv, uGain, uShadowTint, uHighTint;
 varying vec2 vUv;
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
-vec3 curve(vec3 x) { vec3 z = pow(max(x, 0.0), vec3(uCurve.x)); return z / (pow(z, vec3(uCurve.y)) * uCurve.z + uCurve.w); }
+// x^a 和 (x^a)^d 共用一次 log2（每个通道一次 log、两次 exp，比两次 pow 省一半）
+vec3 curve(vec3 x) { vec3 lx = log2(max(x, 1e-6)); return exp2(uCurve.x * lx) / (exp2(uCurve.x * uCurve.y * lx) * uCurve.z + uCurve.w); }
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(0.41666)) - 0.055, step(0.0031308, c)); }
 float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 void main() {
@@ -169,18 +170,20 @@ void main() {
   l = luma(col);
   float sat = uSat * mix(uShadowSat, 1.0, smoothstep(0.04, 0.45, l)) * uSaturation * (1.0 - 0.65 * uLowHealth) * (1.0 - 0.5 * uDamage);
   col = mix(vec3(l), col, sat);
-  // 暗角：底子（预设）+ 低血量 + 开镜收紧（乘在线性亮度上的量换到编码空间：开 2.2 次方根）
+  // 暗角：底子（预设）+ 低血量 + 开镜收紧（乘在线性亮度上的量换到编码空间：开平方，近似 2.2 次方根）
   float vig = uVignette + uLowHealth * 0.55 + uAds * 0.22;
   float vr = smoothstep(uVigInner - uAds * 0.08, 1.05, r2);
-  col *= pow(max(1.0 - vig * vr * vr * (3.0 - 2.0 * vr), 0.0), 0.4545);
-  // 受伤：四周红边；低血量：红边随心跳脉动
-  float edge = smoothstep(0.18, 1.0, r2);
-  vec3 red = srgb(vec3(0.55, 0.02, 0.01) * (0.35 + lin));
-  col = mix(col, red, clamp(uDamage * edge * 0.85 + uLowHealth * edge * edge * 0.25 * (0.75 + 0.25 * sin(uTime * 5.0)), 0.0, 1.0));
+  col *= sqrt(max(1.0 - vig * vr * vr * (3.0 - 2.0 * vr), 0.0));
+  // 受伤：四周红边；低血量：红边随心跳脉动（平时整段跳过）
+  if (uDamage + uLowHealth > 0.001) {
+    float edge = smoothstep(0.18, 1.0, r2);
+    vec3 red = srgb(vec3(0.55, 0.02, 0.01) * (0.35 + lin));
+    col = mix(col, red, clamp(uDamage * edge * 0.85 + uLowHealth * edge * edge * 0.25 * (0.75 + 0.25 * sin(uTime * 5.0)), 0.0, 1.0));
+  }
   // 胶片颗粒：两次哈希相加（三角分布，比均匀噪声柔），每帧换；暗部多、亮部少
   vec2 gp = gl_FragCoord.xy + fract(uTime * 7.31) * vec2(517.0, 293.0);
   col += (hash(gp) + hash(gp + 71.3) - 1.0) * uGrain * (1.0 - 0.7 * l);
-  col *= pow(1.0 - uFade, 0.4545);
+  col *= uFadeK; // 黑场：(1 - fade) 的 2.2 次方根，在 CPU 上算好
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
@@ -228,7 +231,7 @@ export function createGrade(renderer, post, { samples = 4, quality = () => null,
   const uniforms = {
     tScene: { value: target.texture }, tBloom: { value: null }, tAo: { value: null }, tDepth: { value: null },
     uTexel: { value: new THREE.Vector2(1, 1) }, uAspect: { value: 1 }, uDamage: { value: 0 }, uLowHealth: { value: 0 }, uAds: { value: 0 },
-    uFlash: { value: 0 }, uFade: { value: 0 }, uSaturation: { value: 1 }, uCA: { value: 0 }, uTime: { value: 0 }, uSharpen: { value: 0 },
+    uFlash: { value: 0 }, uFadeK: { value: 1 }, uSaturation: { value: 1 }, uCA: { value: 0 }, uTime: { value: 0 }, uSharpen: { value: 0 },
     uExposure: { value: 1 }, uSat: { value: 1 }, uShadowSat: { value: 1 }, uContrast: { value: 0 }, uPivot: { value: 0.4 }, uVignette: { value: 0.12 },
     uVigInner: { value: 0.15 }, uGrain: { value: 0 }, uBloom: { value: 0 }, uAoAmt: { value: GRADE_AO.intensity },
     uCurve: { value: new THREE.Vector4(1, 1, 1, 0) }, uLift: { value: new THREE.Vector3() }, uGammaInv: { value: new THREE.Vector3(1, 1, 1) },
@@ -342,7 +345,7 @@ export function createGrade(renderer, post, { samples = 4, quality = () => null,
       const U = uniforms;
       U.uAspect.value = size.x / Math.max(1, size.y); U.uTexel.value.set(1 / size.x, 1 / size.y);
       U.uDamage.value = post.damage || 0; U.uLowHealth.value = post.lowHealth || 0; U.uAds.value = post.ads || 0;
-      U.uFlash.value = post.flash || 0; U.uFade.value = post.fade || 0; U.uSaturation.value = post.saturation ?? 1; U.uTime.value = time;
+      U.uFlash.value = post.flash || 0; U.uFadeK.value = Math.pow(Math.max(0, 1 - (post.fade || 0)), 0.4545); U.uSaturation.value = post.saturation ?? 1; U.uTime.value = time;
       U.uCA.value = feat.ca; U.uSharpen.value = feat.sharpen;
       U.uExposure.value = exposure; U.uCurve.value.fromArray(toneCurve(cur));
       U.uLift.value.fromArray(cur.lift); U.uGain.value.fromArray(cur.gain); U.uGammaInv.value.set(1 / cur.gamma[0], 1 / cur.gamma[1], 1 / cur.gamma[2]);
