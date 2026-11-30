@@ -77,16 +77,17 @@ export const DETAIL_SURFACES = Object.freeze({
   garageSoffit: { id: 'formed_concrete', strength: 1, meters: 2.4, normal: 0.6, patch: 0.1, sheen: 0.16, antiTile: false },
   floorPaint: { id: 'garage_concrete', strength: 0.8, meters: 4, normal: 0.45, patch: 0.06, sheen: 0.22, puddle: 1 },
   // ---- 下面几种只在游戏模式里叠（漫游里这些面照旧是纯色，见 materials.js）----
+  // 都不做防重复（antiTile: false，电脑档少取一次颜色）：这些面小、碎，看不出重复；停电时还要多取一次大块噪声
   // 半亮的漆面（柜台、收银台、商亭、柱子的色带、管线）：抹灰的细纹压浅当漆面的橘皮和刷痕，粗糙度起伏大一点——手电扫过去高光是碎的，不是一整片
-  satinGame: { id: 'painted_plaster', strength: 0.55, meters: 1.4, normal: 0.22, patch: 0.12, sheen: 0.3, repaint: 0.6, cavity: 0.04 },
+  satinGame: { id: 'painted_plaster', strength: 0.55, meters: 1.4, normal: 0.22, patch: 0.12, sheen: 0.3, repaint: 0.6, cavity: 0.04, antiTile: false },
   // 室内的金属（栏杆、卷帘箱、门框、设备外壳）：拉丝金属的划痕和拉丝纹
-  metalGame: { id: 'brushed_metal', strength: 0.5, meters: 0.9, normal: 0.4, patch: 0.08, sheen: 0.24, cavity: 0.05 },
+  metalGame: { id: 'brushed_metal', strength: 0.5, meters: 0.9, normal: 0.4, patch: 0.08, sheen: 0.24, cavity: 0.05, antiTile: false },
   // 车库的柱子、梁（结构混凝土刷了一层漆）：隧道混凝土的气孔、模板印透过漆面，法线深一点
-  structure: { id: 'tunnel_concrete', strength: 0.85, meters: 2.2, normal: 0.75, patch: 0.14, sheen: 0.2, broad: 0.4, cavity: 0.1 },
+  structure: { id: 'tunnel_concrete', strength: 0.85, meters: 2.2, normal: 0.75, patch: 0.14, sheen: 0.2, broad: 0.4, cavity: 0.1, antiTile: false },
   // 游戏自己的物件（巡逻车、发电机、配电柜、卷帘）：图集的漆面 / 金属纹只有一小块、拉到整件上是糊的，再按世界坐标叠一层
   // 车漆、钢板漆面要浅：抹灰的颗粒压到 0.25（深了像水磨石，不像漆），细节主要靠污垢和粗糙度起伏
-  propPaint: { id: 'painted_plaster', strength: 0.25, meters: 1.1, normal: 0.1, patch: 0.1, sheen: 0.3, cavity: 0.02 },
-  propMetal: { id: 'brushed_metal', strength: 0.45, meters: 0.8, normal: 0.35, patch: 0.08, sheen: 0.24, cavity: 0.05 },
+  propPaint: { id: 'painted_plaster', strength: 0.25, meters: 1.1, normal: 0.1, patch: 0.1, sheen: 0.3, cavity: 0.02, antiTile: false },
+  propMetal: { id: 'brushed_metal', strength: 0.45, meters: 0.8, normal: 0.35, patch: 0.08, sheen: 0.24, cavity: 0.05, antiTile: false },
 });
 
 /**
@@ -549,9 +550,8 @@ function gameGrime(v) {
     // 自带贴图的楼面：贴图深的颗粒、缝（石子、砖缝）粗一点、浅的光一点——手电的高光在地上是碎的（贴图颜色已经乘过材质色，除回去）
     float wdTexL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(dot(diffuse, vec3(0.2126, 0.7152, 0.0722)), 0.02);
     wdRough += (0.73 - wdTexL) * 0.5 * wdG;` : `
-    // 朝上的漆面磨穿：车道的标线、地坪漆、台面上一块块磨掉了漆，露出底下灰色的水泥（大块噪声和 30 厘米上下的值噪声各一半，边缘不规则；只算朝上的像素）
-    float wdScuff = 0.0;
-    if (wdUp > 0.5) wdScuff = smoothstep(0.6, 0.85, wdN2.r * 0.5 + wdVnoise(wdP * 3.1 + vec2(1.3, 7.7)).x * 0.5) * wdUp * wdG;
+    // 朝上的漆面磨穿：车道的标线、地坪漆、台面上一块块磨掉了漆，露出底下灰色的水泥（两次大块噪声各取一个通道混起来，不再多算噪声）
+    float wdScuff = smoothstep(0.62, 0.86, wdN2.r * 0.5 + wdM.g * 0.5) * wdUp * wdG;
     wdBare = wdScuff * 0.75;
     wdRough += wdScuff * 0.2;`}
     wdMul *= mix(vec3(1.0), vec3(0.7, 0.7, 0.68), wdDampW * wdGrime);
