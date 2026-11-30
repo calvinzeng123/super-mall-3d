@@ -14,15 +14,15 @@ import { createPlacer, mulberry32, dressSeed } from './route-dressing.js';
 import { pickLamps } from '../render/indoor-lighting.js';
 
 /**
- * kinds：每种灯——color 颜色、glow 发光面亮度、halo 光晕直径（米）和 haloA 光晕亮度、light 真灯的光强 / 照程、size 发光面尺寸（米）。
+ * kinds：每种灯——color 颜色、glow 发光面亮度、halo 光晕直径（米）和 haloA 光晕亮度、light 真灯的光强 / 照程 / 离墙多远（out，米）、size 发光面尺寸（米）。
  * lights：各档真灯盏数；reach：多远以内的灯具才配真灯；every：几秒重新挑一次；mount：墙上挂多高（米）。
  */
 export const EMERGENCY = Object.freeze({
   kinds: Object.freeze({
-    tube: Object.freeze({ color: 0xd8ecff, glow: 2.2, halo: 1.2, haloA: 0.24, light: Object.freeze({ power: 5, distance: 10 }), size: Object.freeze([1.15, 0.05, 0.05]) }),
-    exit: Object.freeze({ color: 0x22ff78, glow: 1.5, halo: 1.0, haloA: 0.32, light: Object.freeze({ power: 1.4, distance: 5 }), size: Object.freeze([0.34, 0.13, 0.02]) }),
-    strobe: Object.freeze({ color: 0xff2414, glow: 3.2, halo: 2.0, haloA: 0.5, light: Object.freeze({ power: 6, distance: 9 }), size: Object.freeze([0.1, 0.1, 0.06]) }),
-    lamp: Object.freeze({ color: 0xffc68a, glow: 2.8, halo: 1.6, haloA: 0.42, light: Object.freeze({ power: 9, distance: 13 }), size: Object.freeze([0.26, 0.2, 0.02]) }),
+    tube: Object.freeze({ color: 0xd8ecff, glow: 2.2, halo: 1.2, haloA: 0.24, light: Object.freeze({ power: 1.6, distance: 10, out: 0.55 }), size: Object.freeze([1.15, 0.05, 0.05]) }),
+    exit: Object.freeze({ color: 0x22ff78, glow: 1.5, halo: 1.0, haloA: 0.32, light: Object.freeze({ power: 0.5, distance: 5, out: 0.35 }), size: Object.freeze([0.34, 0.13, 0.02]) }),
+    strobe: Object.freeze({ color: 0xff2414, glow: 3.2, halo: 2.0, haloA: 0.5, light: Object.freeze({ power: 2.5, distance: 9, out: 0.45 }), size: Object.freeze([0.1, 0.1, 0.06]) }),
+    lamp: Object.freeze({ color: 0xffc68a, glow: 2.8, halo: 1.6, haloA: 0.42, light: Object.freeze({ power: 6, distance: 13, out: 0.25 }), size: Object.freeze([0.26, 0.2, 0.02]) }),
   }),
   lights: Object.freeze({ low: 0, balanced: 2, high: 4, ultra: 6 }),
   reach: 22, every: 0.25, mount: Object.freeze([2.2, 2.4]),
@@ -237,8 +237,9 @@ export function createEmergencyLights(G, { scene, camera, nav, layout = null, ex
       for (let i = 0; i < lights.length; i++) {
         const L = lights[i].light, pk = picks[i], it = pk ? shown[pk.index] : null;
         if (!it) { L.intensity = 0; continue; }
-        const K = E.kinds[it.kind], out = it.kind === 'lamp' ? 0.25 : 0.12;
-        L.position.set(it.p[0] + it.n[0] * out, it.p[1] - (it.kind === 'tube' ? 0.05 : 0), it.p[2] + it.n[1] * out);
+        // 点光离墙 out 米：贴着墙的点光在墙上烧出一个白洞（照度 ∝ 光强 ÷ 距离²，0.12 米时是 0.55 米的 21 倍）
+        const K = E.kinds[it.kind], out = K.light.out;
+        L.position.set(it.p[0] + it.n[0] * out, it.p[1] - (it.kind === 'lamp' ? 0 : 0.2), it.p[2] + it.n[1] * out);
         L.color.set(K.color); L.distance = K.light.distance;
         L.intensity = K.light.power * (glow[pk.index] ?? 0) * pk.weight;
       }
