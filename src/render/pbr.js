@@ -562,7 +562,7 @@ function gameGrime(v) {
     wdRough += ((wdN2.a - 0.5) * 0.4 + (wdM.r - 0.5) * 0.2 - wdPath * 0.18) * wdG
       + (0.25 * wdSoot - 0.35 * wdDampW - 0.3 * wdLeak) * wdGrime;`;
   // 这些只算 NEAR 米以内（24 米起淡出）：远处一个像素盖好几块，水洼、返潮、烟熏都看不清，中庭里抬头一看全是远处的楼板和栏杆——
-  // 白算一次取样加一大段算术（SwiftShader 实测一层守点那一眼每帧多三成多）。远处照旧有原来那层污垢
+  // 白算一次取样加一大段算术。远处照旧有原来那层污垢
   return `${GRIME.replace(/wdGrime/g, 'wdG')}
     if (wdDist < ${f3(GAME_NEAR)}) {
       float wdNear = 1.0 - smoothstep(${f3(GAME_NEAR - 8)}, ${f3(GAME_NEAR)}, wdDist);
