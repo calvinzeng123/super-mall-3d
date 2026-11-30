@@ -1431,7 +1431,9 @@ test('清扫时守点：八十秒假航线上屋顶、楼下的丧尸不往楼�
     G.events.on('enemy:fire', (e) => {
       const z = e.enemy; if (!z?.zombie) return;
       const at = e.from || new THREE.Vector3(z.pos.x, z.pos.y + 1.15 * (z.scale || 1), z.pos.z);
-      hits.push(e); if (!(P.sightAcross(frame.eye, at) && inGunArc(aimAngles(frame.q, frame.eye, at, aa)))) bad.push([e.type, z.sweep, at.toArray().map((v) => +v.toFixed(1))]);
+      // 胸口、头有一处看得见就算（游戏里女儿墙后面只露个头的照样打得着飞机——尖叫者从头那儿叫，e.pos 就是头）
+      const seen = (p) => P.sightAcross(frame.eye, p) && inGunArc(aimAngles(frame.q, frame.eye, p, aa));
+      hits.push(e); if (!(seen(at) || (!e.from && e.pos && seen(e.pos)))) bad.push([e.type, z.sweep, at.toArray().map((v) => +v.toFixed(1))]);
     });
     let samples = 0, off = 0, maxOff = 0, marks = 0, markBad = 0;
     step(80, (t) => {
