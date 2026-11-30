@@ -19,7 +19,7 @@ import { pickLamps } from '../render/indoor-lighting.js';
  */
 export const EMERGENCY = Object.freeze({
   kinds: Object.freeze({
-    tube: Object.freeze({ color: 0xd8ecff, glow: 2.2, halo: 1.6, haloA: 0.34, light: Object.freeze({ power: 5, distance: 10 }), size: Object.freeze([1.15, 0.05, 0.05]) }),
+    tube: Object.freeze({ color: 0xd8ecff, glow: 2.2, halo: 1.2, haloA: 0.24, light: Object.freeze({ power: 5, distance: 10 }), size: Object.freeze([1.15, 0.05, 0.05]) }),
     exit: Object.freeze({ color: 0x22ff78, glow: 1.5, halo: 1.0, haloA: 0.32, light: Object.freeze({ power: 1.4, distance: 5 }), size: Object.freeze([0.34, 0.13, 0.02]) }),
     strobe: Object.freeze({ color: 0xff2414, glow: 3.2, halo: 2.0, haloA: 0.5, light: Object.freeze({ power: 6, distance: 9 }), size: Object.freeze([0.1, 0.1, 0.06]) }),
     lamp: Object.freeze({ color: 0xffc68a, glow: 2.8, halo: 1.6, haloA: 0.42, light: Object.freeze({ power: 9, distance: 13 }), size: Object.freeze([0.26, 0.2, 0.02]) }),

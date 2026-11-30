@@ -42,9 +42,9 @@ export function torchShadowSize(tier, shadows = true, S = TORCH_SHADOW) {
 }
 
 export const BLACKOUT = Object.freeze({
-  // 第十一轮：均匀的补光再压一截（hemi 1 → 0.55、room 0.9 → 0.55、glow 0.11 → 0.085）——以前每个角落一样灰，像开着一层看不见的灯；
+  // 第十一轮：均匀的补光再压一截（hemi 1 → 0.45、room 0.9 → 0.45、glow 0.11 → 0.07）——以前每个角落一样灰，像开着一层看不见的灯；
   // 现在暗处是真的暗，亮的地方靠手电、队友的手电和沿路的应急灯（emergency-lights.js）。手电照着的丧尸、路线指引不受影响（都是自己发光 / 被手电照亮）
-  glow: 0.085, power: 0, hemi: 0.55, room: 0.55, sun: 0.6, exposure: 1.1, // power：灯具、招牌、LED 屏的供电（materials.setPower）
+  glow: 0.07, power: 0, hemi: 0.45, room: 0.45, sun: 0.6, exposure: 1.1, // power：灯具、招牌、LED 屏的供电（materials.setPower）
   fog: Object.freeze({ near: 5, far: 62, color: 0x06080b, openNear: 60, openFar: 900 }), // open*：坐上直升机 / 到了室外，雾退远（不然从天上什么都看不见）
   // 手电的衰减故意比真实的慢（decay 1，不是平方反比）：二三十米外还照得见人影；贴着墙的过曝交给 adapt 收。
   // 颜色是偏中性略冷的白（常见的强光 LED 手电那样）：血、皮肤在暖黄光下会糊成一片土色，在中性白下红是红、灰是灰
