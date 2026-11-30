@@ -25,6 +25,32 @@ function noiseTexture(size = 64) {
   return t;
 }
 
+/**
+ * 遮蔽的两个着色器：GTAO（法线从深度推出来，不要法线图）+ 泊松降噪。漫游的 HDR 管线和零点突围的调色（jimao/grade.js）共用。
+ * 每帧要填的：gtao 的 tDepth / radius / cameraNear / cameraFar / 投影矩阵和逆矩阵 / cameraWorldMatrix / resolution，
+ * denoise 的 tDiffuse / tDepth / cameraProjectionMatrixInverse / resolution。
+ */
+export function createAoMaterials({ samples = AO_SAMPLES, denoiseSamples = AO_DENOISE_SAMPLES } = {}) {
+  const gtao = new THREE.ShaderMaterial({
+    defines: { ...GTAOShader.defines, PERSPECTIVE_CAMERA: 1, SAMPLES: samples, NORMAL_VECTOR_TYPE: 0, DEPTH_SWIZZLING: 'x' },
+    uniforms: THREE.UniformsUtils.clone(GTAOShader.uniforms),
+    vertexShader: GTAOShader.vertexShader, fragmentShader: GTAOShader.fragmentShader,
+    blending: THREE.NoBlending, depthTest: false, depthWrite: false,
+  });
+  gtao.uniforms.tNoise.value = generateMagicSquareNoise();
+  gtao.uniforms.distanceExponent.value = 1; gtao.uniforms.thickness.value = 1; gtao.uniforms.distanceFallOff.value = 1; gtao.uniforms.scale.value = 1;
+  const denoise = new THREE.ShaderMaterial({
+    defines: { ...PoissonDenoiseShader.defines, SAMPLES: denoiseSamples, SAMPLE_VECTORS: generatePdSamplePointInitializer(denoiseSamples, 2, 2),
+      NORMAL_VECTOR_TYPE: 0, DEPTH_VALUE_SOURCE: 0 },
+    uniforms: THREE.UniformsUtils.clone(PoissonDenoiseShader.uniforms),
+    vertexShader: PoissonDenoiseShader.vertexShader, fragmentShader: PoissonDenoiseShader.fragmentShader,
+    blending: THREE.NoBlending, depthTest: false, depthWrite: false,
+  });
+  denoise.uniforms.tNoise.value = noiseTexture();
+  denoise.uniforms.lumaPhi.value = 10; denoise.uniforms.depthPhi.value = 2; denoise.uniforms.normalPhi.value = 3; denoise.uniforms.radius.value = 6;
+  return { gtao, denoise };
+}
+
 export class HdrPipeline {
   /** bloom：UnrealBloomPass（由 env.js 建好、调参数）。samples：多重采样数。 */
   constructor(renderer, scene, camera, bloom, { samples = 4 } = {}) {
@@ -76,23 +102,7 @@ export class HdrPipeline {
   }
 
   buildAo() {
-    const gtao = new THREE.ShaderMaterial({
-      defines: { ...GTAOShader.defines, PERSPECTIVE_CAMERA: 1, SAMPLES: AO_SAMPLES, NORMAL_VECTOR_TYPE: 0, DEPTH_SWIZZLING: 'x' },
-      uniforms: THREE.UniformsUtils.clone(GTAOShader.uniforms),
-      vertexShader: GTAOShader.vertexShader, fragmentShader: GTAOShader.fragmentShader,
-      blending: THREE.NoBlending, depthTest: false, depthWrite: false,
-    });
-    gtao.uniforms.tNoise.value = generateMagicSquareNoise();
-    gtao.uniforms.distanceExponent.value = 1; gtao.uniforms.thickness.value = 1; gtao.uniforms.distanceFallOff.value = 1; gtao.uniforms.scale.value = 1;
-    const denoise = new THREE.ShaderMaterial({
-      defines: { ...PoissonDenoiseShader.defines, SAMPLES: AO_DENOISE_SAMPLES, SAMPLE_VECTORS: generatePdSamplePointInitializer(AO_DENOISE_SAMPLES, 2, 2),
-        NORMAL_VECTOR_TYPE: 0, DEPTH_VALUE_SOURCE: 0 },
-      uniforms: THREE.UniformsUtils.clone(PoissonDenoiseShader.uniforms),
-      vertexShader: PoissonDenoiseShader.vertexShader, fragmentShader: PoissonDenoiseShader.fragmentShader,
-      blending: THREE.NoBlending, depthTest: false, depthWrite: false,
-    });
-    denoise.uniforms.tNoise.value = noiseTexture();
-    denoise.uniforms.lumaPhi.value = 10; denoise.uniforms.depthPhi.value = 2; denoise.uniforms.normalPhi.value = 3; denoise.uniforms.radius.value = 6;
+    const { gtao, denoise } = createAoMaterials();
     this.aoParts = { gtao, denoise };
     const make = () => new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
     this.aoTargets = { raw: make(), clean: make() };

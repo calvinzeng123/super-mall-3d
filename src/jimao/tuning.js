@@ -42,6 +42,7 @@ export function createTuning({ app, ui, grade, flow, mobile = false, storage = n
   function apply() {
     app.customizeQuality?.(tuningPatch(t), { persist: false });
     grade?.setSamples?.(t.aa === false ? 0 : baseSamples);
+    grade?.setFx?.(t.fx); // 「光影特效」关掉：调色里的泛光和遮蔽也关（开着时低档也加泛光）
     if (flow) flow.maxAlive = t.enemies ?? baseEnemies;
     paint();
   }

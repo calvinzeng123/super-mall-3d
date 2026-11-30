@@ -520,17 +520,19 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
     scene.environmentIntensity = envI; scene.fog = fog; renderer.autoClear = auto;
     undo?.();
   };
-  // 画面反馈：世界和枪先画进离屏图（包一层 env.render），枪画完以后贴回屏幕
-  const grade = createGrade(renderer, render.post, { samples: MOBILE ? 2 : 4 });
+  // 画面反馈 + 调色：世界和枪先画进离屏图（包一层 env.render），世界画完算遮蔽，枪画完以后做泛光、调色、贴回屏幕。
+  // 预设按停电程度和在不在室外混合（grade.js 的 GRADE_PRESETS）；遮蔽、泛光由调色自己做，漫游的那套后处理不再跑（env.outerPost）
+  const grade = createGrade(renderer, render.post, { samples: MOBILE ? 2 : 4, quality: () => ctx.quality, mood: () => ({ night: blackout.level, open: blackout.open }), camera, mobile: MOBILE });
   const env = app.env, baseRender = env.render;
-  env.render = function () { grade.begin(); const undo = blackout.begin(); try { return baseRender.call(this); } finally { undo?.(); } };
+  env.outerPost = true;
+  env.render = function () { grade.begin(); const undo = blackout.begin(); try { return baseRender.call(this); } finally { undo?.(); grade.world(); } };
   // 诊断面板（diag.js）：设置里「诊断信息 · 显示」或 ?diag=1
   // 性能微调（tuning.js）：设置面板「画面质量」下面加帧率上限、分辨率、阴影、抗锯齿、光影特效、路人、敌人数，标题旁显示当前帧率
   const tuning = createTuning({ app, ui, grade, flow: J.GAME_FLOW, mobile: MOBILE, storage: safeStorage(), baseSamples: MOBILE ? 2 : 4 });
   G.tuning = tuning; tuning.apply();
   const diag = createDiag({ app, G, renderer, grade, stick, run, params });
   const finish = () => { diag.end(grade.end(G.time.t)); tuning.tick(); };
-  G.touchStick = stick; G.diag = diag;
+  G.touchStick = stick; G.diag = diag; G.grade = grade;
   ctx.afterRender.push(drawView, finish);
   // 键位布局：设置面板里加一行「键位布局 · 拖动调整」（摇杆、触屏按键、HUD 的位置和大小，摇杆跟随拇指 / 固定位置）
   const layoutEditor = createLayoutEditor(ui);
@@ -618,7 +620,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       ctx.dynamic.splice(ctx.dynamic.indexOf(dynamic), 1);
       bgStop(); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', bgSync);
       for (const f of [drawView, finish]) ctx.afterRender.splice(ctx.afterRender.indexOf(f), 1);
-      env.render = baseRender; grade.dispose(); tuning.dispose(); layoutEditor.dispose(); hudLayout.dispose(); keybinds.dispose(); diag.dispose(); stick.dispose();
+      env.render = baseRender; env.outerPost = false; grade.dispose(); tuning.dispose(); layoutEditor.dispose(); hudLayout.dispose(); keybinds.dispose(); diag.dispose(); stick.dispose();
       if (gunTimer) clearInterval(gunTimer); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); perks.dispose(); home.dispose(); settingsPage?.dispose(); coop?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();
     },
   };
