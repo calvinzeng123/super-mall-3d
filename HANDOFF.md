@@ -1,6 +1,6 @@
 # 交接文档 · 云澜汇园区 3D
 
-> 最后更新：2026-11-29。**线上 Cloudflare Pages：https://yunlan-mall.pages.dev**（项目 `yunlan-mall`，提交 `4f818fd`，入口 `assets/main.NYW3N53C.js`，线上入口 JS 的 SHA-256 和本地一致）。**联机服务器：`wss://yunlan-mall-rooms.45q6mmm655.workers.dev`**（`cloud/rooms/`，第九轮已重新部署，版本 `4f4445cb`；4 位房间码和 `meta` 消息和旧服务器不兼容，**网站和房间服务器必须一起部署**）。这一版是第九轮（复检修复），见下面「第九轮」一节。
+> 最后更新：2026-11-29。**线上 Cloudflare Pages：https://yunlan-mall.pages.dev**（项目 `yunlan-mall`，提交 `00ee40b`，入口 `assets/main.SFZYOAMP.js`，线上入口 JS 的 SHA-256 和本地一致）。**联机服务器：`wss://yunlan-mall-rooms.45q6mmm655.workers.dev`**（`cloud/rooms/`，第九轮已重新部署，版本 `4f4445cb`；4 位房间码和 `meta` 消息和旧服务器不兼容，**网站和房间服务器必须一起部署**）。这一版是第十轮前半（M4 换弹、通关技能转盘、直升机清扫），见下面「第十轮」一节；霰弹枪和新关卡还在 `r10/shotgun` 分支上做。
 
 **第七轮（2026-11-28；全站改名《围城》；npm test 1204/1204；单文件 dist/mall.html 93.9 MB）**：
 - **首页**（`src/title/*`、`scripts/title/bake.mjs`）：进度条读完开场素材 → 实时 Three.js 开场（航拍 → 尸群 → 楼顶机枪 → 直升机 → 标题，约 31 秒）→ 左上毛笔 Logo、左下竖排菜单；小游戏只在「更多玩法」子菜单。旧封面删除。开场素材由 bake.mjs 预烘（`assets/title/`，`bake-stamp.json` 按布局哈希判断要不要重做）。没 WebGL / 出错时用静态主视觉（`assets/title/fallback.jpg`）。开场视频（1080p / 720p）由 `?intro=full` + `scene.setT(t)` 逐帧截图合成。
