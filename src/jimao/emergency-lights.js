@@ -20,8 +20,8 @@ import { pickLamps } from '../render/indoor-lighting.js';
 export const EMERGENCY = Object.freeze({
   kinds: Object.freeze({
     tube: Object.freeze({ color: 0xd8ecff, glow: 2.2, halo: 1.2, haloA: 0.24, light: Object.freeze({ power: 1.6, distance: 10, out: 0.55 }), size: Object.freeze([1.15, 0.05, 0.05]) }),
-    exit: Object.freeze({ color: 0x22ff78, glow: 1.5, halo: 1.0, haloA: 0.32, light: Object.freeze({ power: 0.5, distance: 5, out: 0.35 }), size: Object.freeze([0.34, 0.13, 0.02]) }),
-    strobe: Object.freeze({ color: 0xff2414, glow: 3.2, halo: 2.0, haloA: 0.5, light: Object.freeze({ power: 2.5, distance: 9, out: 0.45 }), size: Object.freeze([0.1, 0.1, 0.06]) }),
+    exit: Object.freeze({ color: 0x22ff78, glow: 1.5, halo: 0.9, haloA: 0.22, light: Object.freeze({ power: 0.5, distance: 5, out: 0.35 }), size: Object.freeze([0.34, 0.13, 0.02]) }),
+    strobe: Object.freeze({ color: 0xff2414, glow: 3.2, halo: 1.4, haloA: 0.34, light: Object.freeze({ power: 2.5, distance: 9, out: 0.45 }), size: Object.freeze([0.1, 0.1, 0.06]) }),
     lamp: Object.freeze({ color: 0xffc68a, glow: 2.8, halo: 1.6, haloA: 0.42, light: Object.freeze({ power: 6, distance: 13, out: 0.25 }), size: Object.freeze([0.26, 0.2, 0.02]) }),
   }),
   lights: Object.freeze({ low: 0, balanced: 2, high: 4, ultra: 6 }),
@@ -122,20 +122,21 @@ function haloMaterial() {
   return new THREE.ShaderMaterial({
     name: 'siege-emergency-halo', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     vertexShader: /* glsl */`
-      attribute vec4 aHalo; varying vec3 vC; varying vec2 vQ;
+      attribute vec4 aHalo; varying vec3 vC; varying vec2 vQ; varying float vNear;
       void main() {
         vec4 c = modelViewMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 );
         float s = aHalo.w; vQ = position.xy * 2.0; vC = aHalo.rgb;
+        vNear = clamp( length( c.xyz ) / 5.0, 0.35, 1.0 ); // 走近了光晕不糊一脸（近处在屏幕上本来就大）
         c.xy += position.xy * s;
         c.xyz += normalize( - c.xyz ) * min( 0.45, s * 0.35 ); // 往镜头挪一点：别被它挂着的那面墙切掉一半
         gl_Position = projectionMatrix * c;
       }`,
     fragmentShader: /* glsl */`
-      varying vec3 vC; varying vec2 vQ;
+      varying vec3 vC; varying vec2 vQ; varying float vNear;
       void main() {
         float r = dot( vQ, vQ ); if ( r > 1.0 ) discard;
         float a = exp( - r * 5.0 ) * 0.75 + exp( - r * 40.0 ) * 0.6;
-        gl_FragColor = vec4( vC * a * ( 1.0 - r ), 1.0 );
+        gl_FragColor = vec4( vC * a * ( 1.0 - r ) * vNear, 1.0 );
       }`,
   });
 }
