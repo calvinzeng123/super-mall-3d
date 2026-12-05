@@ -4,6 +4,11 @@
 //    （这一处已经在 scripts/jimao/patches.mjs 里修掉）。万一 iOS 的触摸还有别的怪脾气，这里接着顶上：
 //    原游戏这一帧算出来的移动是 0、左边却确实按着一根手指并且推开了，就用这里算的移动。
 // 2) 摇杆的「家」：没按的时候左下角显示一个淡淡的圈和「移动」，告诉玩家左半边按住拖动就是走。
+// 3) 不卡死：拇指按着摇杆时切出去（上滑回桌面、拉通知栏这类系统手势常常就是从左下角起手的），系统把手指吞了，
+//    pointerup / pointercancel 都不来。以前这里就一直当拇指还按着、一直往最后那个方向走，新按下的手指也不认，
+//    暂停也没用（原游戏暂停时清了自己的摇杆，这里没清），只有杀后台重开。现在这几种情况都会松开：
+//    页面切到后台 / 失焦 / 收起（visibilitychange、blur、pagehide）、不在能走的状态（暂停、菜单）、
+//    触摸事件显示屏幕上已经没有别的手指了（touches 一个不剩，或新按下的就是屏幕上全部的手指）。
 export const STICK = Object.freeze({ radius: 58, zone: 0.45, dead: 0.08, sprint: 0.93, sprintY: 0.8 });
 
 /** 拇指从按下点拖开 (dx, dy) 像素 → 移动量：超过半径按半径算；x 向右为正，y 向上（往前）为正 */
@@ -27,21 +32,47 @@ export const stickOrigin = (geo, x, y) => (geo?.mode === 'fixed' ? [geo.x, geo.y
  * canvas：画布（原游戏的触摸也挂在它上面）；input：G.input；active()：现在能不能走（开局中、没暂停）。
  * 每帧在 input.update 之后调 apply()：原游戏的移动是 0 而这里有推开的拇指，就把移动写进 input。
  */
-export function createTouchStick({ canvas, input, active = () => true, root = null, geometry = () => null }) {
-  let id = null, sx = 0, sy = 0, sc = 1, v = { x: 0, y: 0 }, used = 0, last = '';
+export function createTouchStick({
+  canvas, input, active = () => true, root = null, geometry = () => null,
+  win = typeof window !== 'undefined' ? window : null, doc = typeof document !== 'undefined' ? document : null,
+}) {
+  let id = null, sx = 0, sy = 0, sc = 1, v = { x: 0, y: 0 }, used = 0, last = '', busy = null, fresh = false;
+  const release = () => { id = null; v = { x: 0, y: 0 }; busy = null; fresh = false; };
   const down = (e) => {
-    if (e.pointerType === 'mouse' || id !== null || !active()) return;
+    if (e.pointerType === 'mouse' || !active()) return;
+    // 已经按着一根：先记下这一下，等触摸事件判断原来那根是不是早就不在屏幕上了（pointerdown 和 touchstart 谁先到都行）
+    if (id !== null) { busy = { pointerType: e.pointerType, pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY }; return; }
     const geo = geometry();
     if (!inStickZone(geo, e.clientX, e.clientY)) return;
     id = e.pointerId; [sx, sy] = stickOrigin(geo, e.clientX, e.clientY); sc = geo?.s || 1;
+    fresh = e.pointerType === 'touch'; // 浏览器先发 pointerdown、再发同一根手指的 touchstart：那一下 touchstart 不拿来对账
     v = geo?.mode === 'fixed' ? stickVector((e.clientX - sx) / sc, (e.clientY - sy) / sc) : { x: 0, y: 0 };
   };
   const move = (e) => { if (e.pointerId === id) v = stickVector((e.clientX - sx) / sc, (e.clientY - sy) / sc); };
-  const up = (e) => { if (e.pointerId === id) { id = null; v = { x: 0, y: 0 }; } };
+  const up = (e) => { if (e.pointerId === id) release(); else if (e.pointerId === busy?.pointerId) busy = null; };
   const opts = { passive: true };
   canvas.addEventListener('pointerdown', down, opts);
   canvas.addEventListener('pointermove', move, opts);
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, up, opts);
+
+  // 触摸事件对账：touches 是此刻屏幕上全部的手指（不管按在画布还是按钮上）。
+  // 一根都不剩 → 拇指肯定不在了；新按下的就是全部（changedTouches 和 touches 一样多）→ 之前那根早不在了，换成这根。
+  const recount = (e) => {
+    const n = e?.touches?.length;
+    if (id === null || typeof n !== 'number') return;
+    if (e.type === 'touchstart' && fresh) { fresh = false; return; }
+    const stale = e.type === 'touchstart' ? n <= (e.changedTouches?.length ?? 0) : n === 0;
+    if (!stale) return;
+    const next = e.type === 'touchstart' ? busy : null;
+    release();
+    if (next) { down(next); fresh = false; }
+  };
+  const lost = () => { if (id !== null) release(); };
+  const onVis = () => { if (doc?.hidden) lost(); };
+  const cap = { passive: true, capture: true };
+  for (const t of ['touchstart', 'touchend', 'touchcancel']) win?.addEventListener?.(t, recount, cap);
+  for (const t of ['blur', 'pagehide']) win?.addEventListener?.(t, lost);
+  doc?.addEventListener?.('visibilitychange', onVis);
 
   // 摇杆的家：只在触屏、开局中、拇指没按着的时候显示
   let home = null;
@@ -58,7 +89,9 @@ export function createTouchStick({ canvas, input, active = () => true, root = nu
     /** 用了几帧备用摇杆（诊断用） */
     get used() { return used; },
     apply() {
-      const on = id !== null && active();
+      const live = active();
+      if (!live && id !== null) release(); // 暂停 / 菜单：和原游戏一样把摇杆松掉，回来要重新按
+      const on = id !== null && live;
       if (home) { const show = !!input.touch && active() && id === null; if (home.classList.contains('off') === show) home.classList.toggle('off', !show); }
       if (!on) { last = ''; return false; }
       const m = input.move;
@@ -69,11 +102,14 @@ export function createTouchStick({ canvas, input, active = () => true, root = nu
       return true;
     },
     get mode() { return last; },
-    release() { id = null; v = { x: 0, y: 0 }; },
+    release,
     dispose() {
       canvas.removeEventListener('pointerdown', down, opts);
       canvas.removeEventListener('pointermove', move, opts);
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.removeEventListener(t, up, opts);
+      for (const t of ['touchstart', 'touchend', 'touchcancel']) win?.removeEventListener?.(t, recount, cap);
+      for (const t of ['blur', 'pagehide']) win?.removeEventListener?.(t, lost);
+      doc?.removeEventListener?.('visibilitychange', onVis);
       home?.remove();
     },
   };

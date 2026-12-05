@@ -295,6 +295,51 @@ test('备用摇杆：左半边按住拖动算出移动；原游戏的摇杆这�
   } finally { globalThis.innerWidth = keepW; }
 });
 
+test('备用摇杆不卡死：切出去手指被系统吞掉、松手事件不来，切回来不会一直往一个方向走', () => {
+  const keepW = globalThis.innerWidth; globalThis.innerWidth = 1000;
+  const target = () => { const L = {}; return { L, addEventListener(t, f) { (L[t] ||= []).push(f); }, removeEventListener(t, f) { L[t] = (L[t] || []).filter((g) => g !== f); } }; };
+  const fire = (o, t, e = {}) => { for (const f of o.L[t] || []) f({ type: t, ...e }); };
+  const touches = (n, changed = 1) => ({ touches: { length: n }, changedTouches: { length: changed } });
+  try {
+    let playing = true;
+    const canvas = target(), win = target(), doc = { ...target(), hidden: false };
+    const input = { move: { x: 0, y: 0 }, sprint: false, touch: true };
+    const stick = createTouchStick({ canvas, input, active: () => playing, win, doc });
+    // 和浏览器一样：先 pointerdown、再同一根手指的 touchstart（屏幕上 n 根），再 pointermove
+    const push = (pid, n = 1) => { fire(canvas, 'pointerdown', { pointerType: 'touch', pointerId: pid, clientX: 120, clientY: 500 }); fire(win, 'touchstart', touches(n)); fire(canvas, 'pointermove', { pointerId: pid, clientX: 120, clientY: 440 }); };
+    const drifting = () => { input.move = { x: 0, y: 0 }; input.sprint = false; return stick.apply(); };
+
+    // 1) 切到后台：visibilitychange（hidden）松开
+    push(1); assert.equal(stick.held, true, '刚按下的拇指自己的 touchstart 不算「原来那根不在了」'); assert.equal(drifting(), true);
+    doc.hidden = true; fire(doc, 'visibilitychange'); doc.hidden = false;
+    assert.equal(stick.held, false); assert.equal(drifting(), false, '切回来不该自己走');
+    // 2) 失焦 / 收起页面
+    push(2); fire(win, 'blur'); assert.equal(stick.held, false);
+    push(3); fire(win, 'pagehide'); assert.equal(stick.held, false);
+    // 3) 后台事件也没来：回来以后随便点一下屏幕（屏幕上只有这一根）、抬起（一根不剩）都能松开
+    push(4); fire(win, 'touchend', touches(0)); assert.equal(stick.held, false, '屏幕上一根手指都没有了');
+    push(5); fire(win, 'touchstart', touches(1)); assert.equal(stick.held, false, '新按下的就是全部，原来那根早不在了');
+    // 4) 卡住的时候在摇杆区重新按：换成新手指，跟着新手指走（pointerdown 先到、touchstart 后到）
+    push(6);
+    fire(canvas, 'pointerdown', { pointerType: 'touch', pointerId: 7, clientX: 100, clientY: 500 });
+    fire(win, 'touchstart', touches(1));
+    assert.equal(stick.held, true); fire(canvas, 'pointermove', { pointerId: 7, clientX: 160, clientY: 500 });
+    assert.ok(stick.vector.x > 0.99 && Math.abs(stick.vector.y) < 1e-9, '跟着新手指往右');
+    fire(canvas, 'pointermove', { pointerId: 6, clientX: 120, clientY: 300 });
+    assert.ok(stick.vector.x > 0.99, '旧手指的事件不再算');
+    fire(canvas, 'pointerup', { pointerId: 7 }); assert.equal(stick.held, false);
+    // 5) 真按着摇杆、另一根手指在右边转视角：不误松
+    push(8); fire(canvas, 'pointerdown', { pointerType: 'touch', pointerId: 9, clientX: 800, clientY: 400 });
+    fire(win, 'touchstart', touches(2)); fire(win, 'touchend', touches(1));
+    assert.equal(stick.held, true, '两根手指时抬起右边那根，摇杆照常按着'); assert.equal(drifting(), true);
+    // 6) 暂停：松开，继续游戏后不会接着走
+    playing = false; drifting(); playing = true;
+    assert.equal(stick.held, false); assert.equal(drifting(), false);
+    stick.dispose();
+    assert.ok(!(win.L.touchstart || []).length && !(win.L.blur || []).length && !(doc.L.visibilitychange || []).length, '退出时监听都摘掉');
+  } finally { globalThis.innerWidth = keepW; }
+});
+
 test('低帧率：玩家按真实间隔分小步走（敌人照旧一步）；画质切换不改漫游存的档位；手机贴图封顶 1024', () => {
   const src = readFileSync(new URL('../src/jimao/run.js', import.meta.url), 'utf8');
   assert.match(src, /function stepPlayer\(dt, gap\)/);

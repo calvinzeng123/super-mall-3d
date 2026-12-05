@@ -279,7 +279,8 @@ export function createHudLayout(G, ui) {
     if (!touch || fire2) return;
     fire2 = document.createElement('button'); fire2.className = 't-btn t-fire2'; fire2.setAttribute('aria-label', '开火（左手）'); fire2.innerHTML = '<span>开火</span>';
     let id = null;
-    const down = (e) => { e.preventDefault(); e.stopPropagation(); if (id !== null) return; id = e.changedTouches?.[0]?.identifier ?? 0; fire2.classList.add('active'); G.input?.act?.('touch', 'fire', true); };
+    // 已经按着一根、但它不在屏幕上了（切出去时系统吞了 touchend）：换成这根，不然这个键再也按不动
+    const down = (e) => { e.preventDefault(); e.stopPropagation(); if (id !== null && (!e.touches || [...e.touches].some((t) => t.identifier === id))) return; id = e.changedTouches?.[0]?.identifier ?? 0; fire2.classList.add('active'); G.input?.act?.('touch', 'fire', true); };
     const up = (e) => { e.preventDefault?.(); if (id === null) return; if (e.changedTouches && ![...e.changedTouches].some((t) => t.identifier === id)) return; id = null; fire2.classList.remove('active'); G.input?.act?.('touch', 'fire', false); };
     fire2.addEventListener('touchstart', down, { passive: false }); fire2.addEventListener('touchend', up, { passive: false }); fire2.addEventListener('touchcancel', up, { passive: false });
     fire2.addEventListener('contextmenu', (e) => e.preventDefault());
