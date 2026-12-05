@@ -1,6 +1,18 @@
 # 交接文档 · 云澜汇园区 3D
 
+> **仓库与分支（2026-12-05 整理）**：GitHub 私有仓库 `calvinzeng123/super-mall-3d` 现在**只有一个分支 `claude/wonderful-thompson-olaaxb`，也是默认分支**，所有工作都在这条线上，下次开会话直接选它。仓库里没有 `main`。旧分支 `feat/explore-v4`（以前的默认分支）、`claude/loving-galileo-3u22m4`、`fix/liquid-glass-navigation` 的提交全都已经包含在这条线里，已删除；`feat/fps-gameplay-v5` 上 10 月 20 日三个从没合并的 v5 枪战提交（后来的围城 / 零点突围另起炉灶，不依赖它）也随分支一起删了。下面历史章节里提到的这些分支名、`main`、PR 都是当时的状态。
+>
 > 最后更新：2026-11-30。**线上 Cloudflare Pages：https://yunlan-mall.pages.dev**（项目 `yunlan-mall`，提交 `8e36be6`，入口 `assets/main.VO52W4PM.js`，线上入口 JS 的 SHA-256 和本地一致）。**联机服务器：`wss://yunlan-mall-rooms.45q6mmm655.workers.dev`**（`cloud/rooms/`，第九轮已重新部署，版本 `4f4445cb`；4 位房间码和 `meta` 消息和旧服务器不兼容，**网站和房间服务器必须一起部署**）。这一版是第十一轮（游戏画面：光影、调色、材质），见下面「第十一轮」一节；第十轮内容不变；房间服务器这轮没改。全量 `npm test` 1305/1305。
+
+### 第十二轮 · 界面往 3A 靠：只铺了地基（2026-11-30，提交 `f62f94c`，**没打包、没部署**，线上仍是第十一轮）
+目标是把游戏界面（HUD、字幕 / 对话、导航 / 小地图、菜单）从「二十几个模块各挑一套橙色、各定一个字号」统一成一套。这一轮只做了公共的地基，四个区的实际改样子**还没开始**：
+
+- **字体**（`src/jimao/ui/hud-font.js`、`scripts/jimao/bake-hud-font.mjs`、`assets/fonts/BarlowCondensed-*.woff2`）：游戏界面的数字和拉丁字母用 Barlow Condensed（SIL OFL 1.1）500 / 600 / 700，子集化到只剩 ASCII 和几个符号，base64 进 `hud-font.js`（单文件版也能用），字体名 `JmNum`。中文继续用系统黑体。素材署名页（`scripts/build-netlify.mjs`）和 `assets/fonts/SOURCES.txt` 已补上出处和许可。
+- **规范**（`src/jimao/ui/theme.js`，`THEME_CSS`）：骨白前景（不是纯白）+ 一个琥珀强调色（只给目标 / 可交互 / 选中）+ 危险红（只给受伤 / 敌人 / 弹尽）；字号阶梯都乘界面缩放；渐变底、投影、动效曲线；30 个线框图标；按键帽。原则：少框子，靠字号 / 字重 / 透明度分主次，文字压在画面上靠投影和渐变底，不靠描边和实心底板。
+- **界面偏好**（`src/jimao/ui/prefs.js`，`createUiPrefs`）：字幕大小（s / m / l / xl）、字幕底（none / scrim / box）、显示说话人、界面缩放（0.8–1.3）、界面透明度（0.4–1）、小地图跟着转。存在 `localStorage` 的 `jm.ui.v1`（不混进原游戏的 `saltline.settings.v1`），落到 `#ui` 上的 CSS 变量（`--jm-hud-scale` / `--jm-hud-alpha` / `--jm-sub-scale`）和 `data-sub-bg` / `data-sub-speaker` / `data-map-rotate`。`run.js` 里已创建（`uiPrefs`），退出时解绑。**设置页里还没有对应的选项**，各区也还没读这些值。
+- **四个区的覆盖层**（`src/jimao/ui/hud.css.js`、`narrative.css.js`、`nav.css.js`、`menus.css.js`）：现在都是**空的占位**，在 `run.js` 拼样式表时排在最后（`THEME_CSS + HUD_CSS + NARRATIVE_CSS + NAV_CSS + MENUS_CSS`），同权重的选择器写在这里能盖过原游戏的 `UI_CSS` 和各模块自己的 `*_CSS`。原计划是四个区各在自己的文件里改，互不打架。原游戏的 `src/jimao/vendor/ui-css.js` 是生成的，不要手改，要改样子就在这几个文件里覆盖。
+- **测试**：新增 `tests/jimao-ui-theme.test.js`（6 条，2026-12-05 单独跑全过）。这一轮之后没跑过全量 `npm test`。
+- **下一步**：① 四个区各自用 `theme.js` 的变量改样子（HUD 区要覆盖的范围写在 `hud.css.js` 开头的注释里）；② 设置页加界面偏好的选项、字幕 / HUD / 小地图读 `uiPrefs`；③ 全量测试、`npm run build:netlify`、部署到 Cloudflare Pages（房间服务器这轮没改，不用重新部署）。
 
 ### 第十一轮 · 游戏画面往 3A 靠：光影、调色、材质（2026-11-30，已合进主线并部署）
 用户原话：「场景贴图再精细化一点，像 3A 大作，现在这种太像小游戏风格了，尽量在光影上面做功夫，整个游戏，贴近求生之路的高级版」。只改围城 / 零点突围（游戏模式），漫游一个像素不变（材质着色器的缓存键也一样）。分三块并行做完再合：
@@ -1280,7 +1292,7 @@ netlify deploy --prod --no-build --dir dist/netlify --site 3af33d60-6f93-4be3-a2
 
 ## 历史 · 2026-10-07：早前仓库与交接状态（模型接入前）
 
-- GitHub 私有仓库：<https://github.com/calvinzeng123/super-mall-3d>，远程名 `origin`，当前及默认分支为 `feat/explore-v4`。
+- GitHub 私有仓库：<https://github.com/calvinzeng123/super-mall-3d>，远程名 `origin`，当时的默认分支为 `feat/explore-v4`（2026-12-05 已删除，现在只有 `claude/wonderful-thompson-olaaxb`，见文首）。
 - 扩建实现提交 `8338a93` 已于 2026-10-06 推送并核对远端，包含源码、18 张 PBR 图片、离线页面与验收资料。此次更新补充首页 README、实际场景预览及交接状态，不改变运行代码。
 - 本节保留模型接入前的仓库状态；当前实现优先以上面的最新交接为准。更早章节中“未登录 GitHub”“没有远程”“待推送”等内容已过时。
 - 运行前执行 `npm ci`、`npm run build`、`npm run serve`；验证执行 `npm test`。最新功能验收为 83/83，通过情况见 [QA 记录](docs/qa-2026-10-06.md)。此次文档更新仅检查文档链接和提交，不重复运行功能测试。
