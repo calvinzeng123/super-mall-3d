@@ -264,6 +264,8 @@ export class Batcher {
     const g = new THREE.BufferGeometry();
     const position = take('pos', this.n * 3), packed = consume && MEM.packPositions ? packPositions(position) : null;
     g.setAttribute('position', packed ? new THREE.BufferAttribute(packed.array, 3, true) : new THREE.BufferAttribute(position, 3));
+    // 压过以后原来那份 32 位坐标就没用了：马上还掉，不等垃圾回收（搭园区时几百个批次一起堆着等回收，内存峰值能多出上百兆）
+    if (packed) releaseNow(position);
     g.setAttribute('normal', new THREE.BufferAttribute(take('nor', this.n * 3), 3, true));
     if (this.withUv) g.setAttribute('uv', new THREE.BufferAttribute(take('uv', this.n * 2), 2));
     g.setAttribute('color', new THREE.BufferAttribute(take('col', this.n * 3), 3, true));
@@ -272,7 +274,10 @@ export class Batcher {
       // 压缩过的坐标已经按包围盒归一化到 [-1, 1]：包围盒就是这个立方体，包围球取它的外接球（比逐点算的略大一点，只影响视锥剔除的松紧）。
       // three 逐点算要对每个 16 位整数做一次反归一化，一层楼的批次要几十毫秒，分帧搭楼层时这一下最卡
       g.boundingBox = new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
-      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), Math.sqrt(3));
+      // three 按缩放最大的那一轴放大半径：取「半边长向量的长度 ÷ 最长半边」，放大以后正好是这个包围盒的外接球。
+      // 以前直接取 √3（放大后是 √3 × 最长半边）：楼层这种又宽又扁的批次，包围球大出三四成，视锥剔除松得多
+      const [hx, hy, hz] = packed.half;
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), Math.hypot(hx, hy, hz) / Math.max(hx, hy, hz));
     } else {
       g.computeBoundingSphere();
       g.computeBoundingBox();
@@ -286,6 +291,14 @@ export class Batcher {
     mesh.updateMatrix();
     return mesh;
   }
+}
+
+/**
+ * 马上释放一块类型化数组的内存：ArrayBuffer.transfer(0) 把内容移到一块空的新缓冲里，原来那块立刻分离、还给系统，不用等垃圾回收。
+ * 只用在这块数组再没有别人引用的时候（mesh() 里压缩前的坐标）。不支持 transfer 的浏览器什么也不做（照旧等回收）。
+ */
+export function releaseNow(a) {
+  try { a?.buffer?.transfer?.(0); } catch { /* 已经分离过、或者是共享内存：不管 */ }
 }
 
 /** 压缩后的坐标每一格最多多大（米）：再大细栏杆、窗框会看得出抖 */

@@ -65,8 +65,10 @@ import { createHome, HOME_CSS } from './home.js';
 import { createCoopRules, RULES_CSS } from './coop/rules.js';
 import { createPerks } from './perk-run.js'; // [perks] 通关技能（第十轮）
 import { createDust } from './atmosphere.js'; // 停电里的空气：手电光柱（雾片段补丁，导入时打上）、灰尘
-import { createSquadTorches } from './squad-torches.js';
-import { createEmergencyLights } from './emergency-lights.js';
+import { createSquadTorches, squadLightCount } from './squad-torches.js';
+import { createEmergencyLights, emergencyLightCount } from './emergency-lights.js';
+import { warmShaders, programsReady } from './warm-shaders.js';
+import { cullToFog } from './fog-cull.js';
 
 /** 标题是四个字（原游戏是两个字）：字号收小、不换行，手机横屏按高度算 */
 const TITLE_CSS = `
@@ -459,7 +461,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       if (routeDress) { try { routeDress.update(rawDt); } catch (e) { fail('dress', e, '沿途痕迹出错'); } }
       if (bars) { try { bars.enabled = !!siege?.enabled && !director.riding; bars.update(dt); } catch (e) { fail('bars', e, '血条出错'); } }
       // 雾：坐上直升机全退远；站在撤离那栋楼的屋面上（露天，守屋顶等飞机）退远一大半——不然三十米外楼梯口涌出来的尸群糊在雾里
-      blackout.enabled = !!siege?.enabled; blackout.open = director.riding ? 1 : siege?.onRoof?.() ? 0.7 : 0; blackout.update(dt);
+      darkTarget(); blackout.update(dt);
       // 停电里的灯光（都只是画面，各台机器自己画）：灰尘、队友的手电、沿路的应急灯
       try { dust.update(rawDt, blackout.level); squadTorches?.update(rawDt); emergency?.update(rawDt); } catch (e) { fail('lights', e, '停电灯光出错'); }
       // 丧尸围城里商场没有逛街的路人了（那些人就是丧尸）；切回零点突围把人群按画质设置放回来
@@ -520,6 +522,8 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   // 世界画完以后画枪：清掉深度，用枪自己的相机画枪那一层。环境反射调亮一点（原游戏也这样，暗色金属才看得出质感）
   // 丧尸围城的停电场景（blackout.js）：天黑、室内只留应急亮度、手电、薄雾；零点突围不开
   const blackout = createBlackout({ app, scene, camera, viewLayer: VIEW_LAYER });
+  // 停电的目标：丧尸围城就停电；坐上直升机雾全退远，站在撤离那栋楼的屋面上退远一大半
+  const darkTarget = () => { blackout.enabled = !!siege?.enabled; blackout.open = director.riding ? 1 : siege?.onRoof?.() ? 0.7 : 0; };
   let crowdWas = null;
   G.blackout = blackout;
   // 画质档（流畅 / 均衡 / 精细 / 极致）：手电投影、队友的真灯、应急灯的真灯按它给盏数
@@ -539,7 +543,9 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
     const auto = renderer.autoClear, envI = scene.environmentIntensity, fog = scene.fog;
     renderer.autoClear = false; renderer.clearDepth();
     scene.environmentIntensity = undo ? Math.max(0.42, scene.environmentIntensity * 2.4) : Math.max(1.1, envI * 2.4); scene.fog = null;
-    renderer.render(scene, viewCamera);
+    // 世界那一遍刚把整个场景的矩阵算过（这之间没有东西挪动，枪灯只改亮度）：这一遍不再重算一万多个物体的矩阵
+    const autoMatrix = scene.matrixWorldAutoUpdate; scene.matrixWorldAutoUpdate = false;
+    try { renderer.render(scene, viewCamera); } finally { scene.matrixWorldAutoUpdate = autoMatrix; }
     scene.environmentIntensity = envI; scene.fog = fog; renderer.autoClear = auto;
     undo?.();
   };
@@ -548,7 +554,12 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   const grade = createGrade(renderer, render.post, { samples: MOBILE ? 2 : 4, quality: () => ctx.quality, mood: () => ({ night: blackout.level, open: blackout.open }), camera, mobile: MOBILE });
   const env = app.env, baseRender = env.render;
   env.outerPost = true;
-  env.render = function () { grade.begin(); const undo = blackout.begin(); try { return baseRender.call(this); } finally { undo?.(); grade.world(); } };
+  env.labelPass = false; // 游戏里没有文字标注（app.state.labels = false）
+  // 雾外面的东西不画（fog-cull.js）：停电时雾六十多米就全黑了，远平面却有十几公里，雾后面几千个绘制照样提交
+  env.render = function () {
+    grade.begin(); const undo = blackout.begin(), uncull = cullToFog({ camera, fog: scene.fog, sky: env.sky, stars: env.stars });
+    try { return baseRender.call(this); } finally { grade.world(); uncull?.(); undo?.(); } // 遮蔽要用画这一帧时的远平面：先算遮蔽再还原
+  };
   // 诊断面板（diag.js）：设置里「诊断信息 · 显示」或 ?diag=1
   // 性能微调（tuning.js）：设置面板「画面质量」下面加帧率上限、分辨率、阴影、抗锯齿、光影特效、路人、敌人数，标题旁显示当前帧率
   const tuning = createTuning({ app, ui, grade, flow: J.GAME_FLOW, mobile: MOBILE, storage: safeStorage(), baseSamples: MOBILE ? 2 : 4 });
@@ -603,24 +614,26 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   G.settingsPage = settingsPage;
 
   // 预热：敌人、特效、任务物件、载具开局时都藏着，第一次出现才编译着色器、上传贴图——每种材质卡一下（第一个敌人露头、第一次开枪时最明显）。
-  // 这里趁加载画面把后来加进场景的东西（mallChildren 之外的）临时显示出来编译一遍，再藏回去。
+  // 趁加载画面把场景里所有材质按游戏真画的两种状态编好（warm-shaders.js：世界画进调色的离屏图，枪那一层不带雾，各按各的灯）。
+  // 灯的盏数凑成开打以后的样子：丧尸围城手电开着，这一档的应急灯、队友手电先拿空灯占上；零点突围手电关着。盏数不对，第一帧照样全部重编
   onProgress('正在预热着色器', 0.95);
   try {
-    const shown = [], textures = new Set();
+    const dark = !!siege?.enabled, tier = tierNow(), extra = [];
+    if (dark) {
+      for (let i = emergency ? emergencyLightCount(tier) : 0; i > 0; i--) extra.push(new THREE.PointLight(0xffffff, 0, 8, 2));
+      for (let i = squadTorches ? squadLightCount(tier) : 0; i > 0; i--) extra.push(new THREE.SpotLight(0xffffff, 0));
+    }
+    const warm = warmShaders({ renderer, scene, camera, viewCamera, bind: () => grade.begin(), lights: extra, show: dark ? [blackout.light] : [], hide: dark ? [] : [blackout.light] });
+    const textures = new Set();
     for (const root of scene.children) {
       if (mallChildren.has(root)) continue;
-      root.traverse((o) => {
-        if (!o.visible) { o.visible = true; shown.push(o); }
-        for (const m of [].concat(o.material || [])) for (const v of Object.values(m)) if (v?.isTexture && v.image) textures.add(v);
-      });
+      root.traverse((o) => { for (const m of [].concat(o.material || [])) for (const v of Object.values(m)) if (v?.isTexture && v.image) textures.add(v); });
     }
-    camera.traverse((o) => { if (!o.visible) { o.visible = true; shown.push(o); } });
-    renderer.compile(scene, camera);
-    renderer.compile(scene, viewCamera);
     // 贴图预先上传只在电脑（原始大小档）上做：手机 / 平板一进来就把所有贴图（载具、直升机、另一个模式的敌人……）一口气传上去，正是开局那一下内存的尖峰，iOS 会直接关掉网页；用到时再传
     if (!MEM.lite) for (const tex of textures) { try { renderer.initTexture(tex); } catch { /* 还没准备好的贴图等用到时再传 */ } }
-    for (const o of shown) o.visible = false;
-    G.warm = { objects: shown.length, textures: MEM.lite ? 0 : textures.size, skipped: MEM.lite ? textures.size : 0, programs: renderer.info.programs?.length || 0 };
+    // 等显卡把这些程序编完再画第一帧（加载画面这时还在，主线程不卡、进度条照常动）；浏览器不支持「后台编译」时马上返回，和以前一样
+    const ready = await programsReady(renderer, warm.materials, { timeout: 12000 });
+    G.warm = { world: warm.world, view: warm.view, programs: warm.programs, ready, textures: MEM.lite ? 0 : textures.size, skipped: MEM.lite ? textures.size : 0 };
   } catch (e) { console.error('[零点突围] 预热着色器出错', e); }
 
   // 从首页菜单直接开局（跳过了片头）：开场那段任务简报照样念一遍（不然不知道自己在哪、要干什么）；电脑上鼠标还没捕获的提示一句（不然鼠标动了没反应）
@@ -636,6 +649,10 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   else if (params.autostart || params.shot) G.game.start({ skipIntro: true });
   // 入场动画：盖在标题菜单上面放一次（自动开局、截图时不放）
   else if (!params.nointro) playIntro({ volume: 0.5 });
+  // 第一帧之前把停电、天黑直接拉到位（不从亮慢慢暗下来）：第一帧的雾已经很近，远处的楼不用在第一帧传上去（blackout.snap、fog-cull.js）
+  if (siege?.enabled) { try { darkTarget(); blackout.snap(); env.night = env.target; env.apply(); } catch (e) { console.warn('[零点突围] 开局停电没能直接到位，照旧渐变', e); } }
+  // 加载画面后面一直没画（app.hold，见 render/app.js）：这里起才开始画第一帧
+  app.hold = false;
   onProgress('准备就绪', 1);
   return {
     G, layoutEditor,
@@ -643,7 +660,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       ctx.dynamic.splice(ctx.dynamic.indexOf(dynamic), 1);
       bgStop(); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', bgSync);
       for (const f of [drawView, finish]) ctx.afterRender.splice(ctx.afterRender.indexOf(f), 1);
-      env.render = baseRender; env.outerPost = false; grade.dispose(); tuning.dispose(); layoutEditor.dispose(); hudLayout.dispose(); keybinds.dispose(); diag.dispose(); stick.dispose();
+      env.render = baseRender; env.outerPost = false; env.labelPass = true; grade.dispose(); tuning.dispose(); layoutEditor.dispose(); hudLayout.dispose(); keybinds.dispose(); diag.dispose(); stick.dispose();
       if (gunTimer) clearInterval(gunTimer); unprefs(); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); perks.dispose(); home.dispose(); settingsPage?.dispose(); coop?.dispose(); dust.dispose(); squadTorches?.dispose(); emergency?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();
     },
   };

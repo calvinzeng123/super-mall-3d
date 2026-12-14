@@ -89,7 +89,8 @@ const replacements = new Map([
     + `export const TITLE_FONTS = ${JSON.stringify(titleFonts)};\nexport const TITLE_FONT_FAMILIES = ${JSON.stringify(TITLE_FONT_FAMILIES)};`],
 ]);
 const bundled = await build({
-  entryPoints: ['src/main.js'], bundle: true, splitting:true, format: 'esm', minify: true,
+  // PERF_NAMES=1：留函数名（只给 perf/game-entry.cjs 量性能时看调用栈用，别拿这一包去发布）
+  entryPoints: ['src/main.js'], bundle: true, splitting:true, format: 'esm', minify: !process.env.PERF_NAMES,
   outdir:path.join(output,'assets'), entryNames:'[name].[hash]',chunkNames:'chunk.[hash]',metafile:true,
   target: 'es2022', write: false, legalComments: 'none',
   // 诊断面板里显示的版本号（构建时间 + 提交），用来确认手机上跑的是不是新版本

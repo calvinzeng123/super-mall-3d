@@ -74,6 +74,8 @@ export class Environment {
     this.hdr = false; this.aoEnabled = false; this.dayBloom = false;
     // 调用方自己做遮蔽和泛光（零点突围的 grade.js）：画进它的离屏图时这里只画场景，不再走夜间柔光 / HDR 管线（不然同一帧多画两三张全屏缓冲）
     this.outerPost = false;
+    // 第二遍（文字标注那一层）画不画：游戏里标注全关着，这一遍什么也不画，却要把整个场景的矩阵重算、遍历一遍（每帧好几毫秒）
+    this.labelPass = true;
     this.skyRequest = null; this.skyEnv = null; this.skyReady = false;
     /** 相机到它看的那一点的距离（米）；漫游时是 0。画面入口每帧更新，环境光遮蔽按它定取样半径。 */
     this.viewDistance = 0;
@@ -357,6 +359,7 @@ export class Environment {
     } else if (nightBloom) { this.ensureComposer(); this.composer.render(); }
     else renderer.render(scene, camera);
     // 第二遍：只画第 1 层（文字标注），不参与泛光
+    if (this.labelPass === false) return;
     const auto = renderer.autoClear;
     renderer.autoClear = false;
     camera.layers.set(1);

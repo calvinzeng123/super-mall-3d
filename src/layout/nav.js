@@ -596,7 +596,10 @@ function wallsNear(F, x0, z0, x1, z1) {
   const ax = Math.min(x0, x1) - pad, bx = Math.max(x0, x1) + pad, az = Math.min(z0, z1) - pad, bz = Math.max(z0, z1) + pad;
   if (!sealed.has(F) || Math.floor(ax / c) !== Math.floor(bx / c) || Math.floor(az / c) !== Math.floor(bz / c)) return wallsNearCoarse(F, x0, z0, x1, z1);
   let fine = fineIndex.get(F);
-  if (!fine || fine.count !== F.walls.length) fineIndex.set(F, fine = buildFineIndex(F));
+  if (!fine || fine.count !== F.walls.length) {
+    if (!hot(F, 0)) return wallsNearCoarse(F, x0, z0, x1, z1);
+    fineIndex.set(F, fine = buildFineIndex(F));
+  }
   const fx0 = Math.floor(ax / FINE), fx1 = Math.floor(bx / FINE), fz0 = Math.floor(az / FINE), fz1 = Math.floor(bz / FINE);
   let out;
   if (fx0 === fx1 && fz0 === fz1) out = fine.cells.get((fx0 + FINE_OFF) * FINE_SPAN + (fz0 + FINE_OFF))?.walls || EMPTY;
@@ -620,6 +623,24 @@ export const __wallQueries = { fine: wallsNear, coarse: wallsNearCoarse };
 
 // ---------------------------------------------------------------------------
 // 判定
+
+// 细格（wallsNear）、楼板格子（supported）两份索引是给人、敌人在同一层上每帧反复问准备的。以前一层被问一次就建，
+// 开局对整图扫一遍的那些（跨层连接表：全园区一千三百多层，每个楼梯口、扶梯口、门洞都试站一遍；楼梯、出生点……每层只问几十下）
+// 就给一千多层全建上了，加起来一百多兆，大多数楼层一局里根本没人去。现在一层被问够 INDEX_HOT 次才建（有人在上面走的楼层一两秒就到了），
+// withoutIndexes(fn) 里的查询干脆不建也不计数。没建索引时走粗格（wallsNearCoarse）和精确判断（supportedExact）：结果完全一样，只是单次慢一点
+export const INDEX_HOT = 256;
+let bare = 0;
+const asked = [new WeakMap(), new WeakMap()];
+function hot(F, kind) {
+  if (bare) return false;
+  const m = asked[kind], n = (m.get(F) || 0) + 1;
+  m.set(F, n);
+  return n >= INDEX_HOT;
+}
+/** 在 fn 里的墙、楼板查询都不建索引（见上） */
+export function withoutIndexes(fn) { bare++; try { return fn(); } finally { bare--; } }
+/** 测试用：这一层的两份索引建了没有 */
+export function __indexed(F) { return { walls: fineIndex.has(F), support: supportIndex.has(F) }; }
 
 // supported() 的格子缓存：人、敌人每走一步都要问九次「这个点下面有没有楼板」，每次都是对整层的楼板多边形做点在多边形内的判断
 // （一期 1F 一次约 5 微秒 × 9）。把楼面按 0.5 米分格：没有任何多边形边经过的格子，整格的答案一样，算一次记下来；
@@ -645,7 +666,10 @@ function buildSupportIndex(F) {
 export function supported(F, x, z) {
   if (!sealed.has(F)) return supportedExact(F, x, z);
   let idx = supportIndex.get(F);
-  if (!idx) supportIndex.set(F, idx = buildSupportIndex(F));
+  if (!idx) {
+    if (!hot(F, 1)) return supportedExact(F, x, z);
+    supportIndex.set(F, idx = buildSupportIndex(F));
+  }
   const k = (Math.floor(x / SUP) + SUP_OFF) * SUP_SPAN + (Math.floor(z / SUP) + SUP_OFF);
   if (idx.mixed.has(k)) return supportedBinned(F, x, z);
   let v = idx.flat.get(k);

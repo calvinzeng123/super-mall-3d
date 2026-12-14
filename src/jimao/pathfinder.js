@@ -6,7 +6,7 @@
 // 算法和原来一样（同层 0.8 米格子 A*，边用 traceMotion 验证；跨层先在楼梯、扶梯、门洞这些连接上找一串，再逐段同层找），
 // 只是：① 写成生成器，随时能停；② 格子缓存用整数键（原来是字符串键）；③ 拉直路线时少试几次；
 // ④ 可选把电梯也当成连接（lifts: true，给玩家的路线指引用——敌人不会坐电梯）。
-import { clear } from '../layout/nav.js';
+import { clear, withoutIndexes } from '../layout/nav.js';
 import { traceMotion, connectorsFor, connectorOpen } from '../fps/pathfinding.js';
 
 export const PATH = Object.freeze({ cell: 0.8, maxNodes: 12000, budget: 3, direct: 25, liftFixed: 6, liftPerFloor: 2.2 });
@@ -232,7 +232,7 @@ export function createPathfinder(nav, { cell = PATH.cell, maxNodes = PATH.maxNod
     /** 一次算完（测试、开局前用） */
     findNow(from, to, opts = {}) { const g = search(from, to, opts); for (;;) { const r = g.next(); if (r.done) return r.value || null; } },
     /** 开局前把跨层连接表建好（楼梯、扶梯、门洞每个都要试走一遍，放在加载画面里做） */
-    prepare() { floorsOf(false); floorsOf(true); },
+    prepare() { withoutIndexes(() => { floorsOf(false); floorsOf(true); }); },
     reset() { for (const j of queue) j.dead = true; queue.length = 0; },
     /** 这一层的格子缓存扔掉（楼顶重机枪台这类开局才摆上、导航里临时加的障碍：摆上 / 撤掉以后重新试走） */
     forget(floor) { grids.delete(floor); shun.delete(floor); },

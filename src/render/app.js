@@ -352,7 +352,8 @@ export async function createApp(layout, canvas, { onProgress = () => {}, game = 
     if (MOBILE && ++flushedLevels % 8 === 0) await nextFrame();
   }
   ctx.site.batch.flush(siteGroup);
-  buildPicks(ctx);
+  // 拾取盒（六千多个不画的方盒，只给园区漫游点铺位、设施用）：游戏里用不上，不建——省掉每帧遍历、视锥判断这六千多个网格，也省几兆内存
+  if (game !== 'jimao') buildPicks(ctx);
   // 开场用到的模型都解析完、补进场景后再继续，免得家具一件件冒出来
   if (props) {
     onProgress('摆放家具与绿植', 0.99); await props.idle();
@@ -750,6 +751,9 @@ export async function createApp(layout, canvas, { onProgress = () => {}, game = 
 
   const app = {
     ctx, state, renderer, scene, camera, controls, env, emit, floorBuild,
+    // 先不画（游戏模式：零点突围 / 丧尸围城还在加载画面后面建，run.js 建完、预热完才放开）。
+    // 以前这时已经按俯瞰机位、园区的灯光在画：加载画面挡着看不见，却按园区的灯多编一整套着色器、把俯瞰看得见的模型全传上显卡
+    hold: game === 'jimao',
     get quality() { return qualityManager.current; },
     setQuality(preset, opts) { return qualityManager.select(preset, opts); },
     customizeQuality(patch, opts) { return qualityManager.customize(patch, opts); },
@@ -974,7 +978,11 @@ export async function createApp(layout, canvas, { onProgress = () => {}, game = 
     resize();
   });
 
+  let held = false;
   renderer.setAnimationLoop(() => {
+    if (app.hold) { held = true; clock.getDelta(); return; }
+    // 刚放开：帧率监测从这里重新计时（加载那一阵不算，开头几帧编着色器、传模型的停顿也在宽限期里）
+    if (held) { held = false; perfMon = createPerfMonitor(performance.now()); lastFrame = -Infinity; }
     const now = performance.now();
     // 帧率上限 0 = 不限：每次屏幕刷新都画（120 Hz 的屏就是 120 帧）。封顶时按刷新间隔的一半留余量，免得刚好差一点被跳过、帧间隔忽长忽短
     const interval = ctx.quality.maxFps > 0 ? 1000 / ctx.quality.maxFps : 0;

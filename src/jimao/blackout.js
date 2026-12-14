@@ -348,6 +348,12 @@ export function createBlackout({ app, scene, camera, viewLayer = 0, rng = Math.r
   return {
     get enabled() { return enabled; }, set enabled(v) { setEnabled(v); },
     get level() { return level; }, get gain() { return gain; }, get near() { return near; }, light, update, begin,
+    /**
+     * 直接到位：停电程度、室外程度跳到目标值，不再花 1.4 秒渐变。只在开局画第一帧之前用（jimao/run.js）：
+     * 丧尸围城一进来就是停电，第一帧的雾已经拉近，远平面跟着收（fog-cull.js），第一帧只传近处的模型——
+     * 不然第一帧按三公里的雾把整片园区都传上去，手机上卡十来秒、内存冲顶。
+     */
+    snap() { level = enabled ? 1 : 0; open = openTarget; },
     /** 手电阴影图现在多大（0 = 不投）；不投手电影子的大网格有几个（调试、实拍用） */
     get shadowSize() { return shadowSize; }, get bigCasters() { return bigList.length; },
     /** 人在室外 / 直升机上（0–1）：雾退远 */

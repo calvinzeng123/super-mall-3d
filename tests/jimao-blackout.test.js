@@ -55,6 +55,22 @@ test('停电：开了以后天黑、灯具断电、室内只留应急亮度；�
   b.dispose(); assert.equal(b.light.parent, null);
 });
 
+test('开局直接停电（snap）：不用 1.4 秒慢慢暗下来，第一帧的雾已经拉近（远平面才收得进来）；室外程度一起到位；没开时 snap 回到亮的', () => {
+  const { scene, camera, env, app } = world();
+  const b = createBlackout({ app, scene, camera, rng: () => 0.5, probe: () => null });
+  b.snap(); assert.equal(b.level, 0, '没开：还是亮的'); assert.equal(b.begin(), null);
+  b.enabled = true; b.open = 0.5; assert.equal(b.level, 0, '开了只是目标变了，程度要等 update 渐变');
+  b.snap(); env.step();
+  assert.equal(b.level, 1); assert.equal(b.open, 0.5, '室外程度也直接到位');
+  b.update(0);
+  assert.ok(b.light.visible, '手电第一帧就亮');
+  const undo = b.begin(), want = BLACKOUT.fog.far + (BLACKOUT.fog.openFar - BLACKOUT.fog.far) * 0.5;
+  assert.ok(Math.abs(scene.fog.far - want) < 1e-6, `第一帧的雾 ${scene.fog.far.toFixed(1)} 米`);
+  undo(); assert.equal(scene.fog.far, 3000);
+  b.enabled = false; b.snap(); assert.equal(b.level, 0, '关掉再 snap：直接回到亮的');
+  b.dispose();
+});
+
 test('供电：灯具、招牌、LED 屏在断电时都暗下去，恢复供电回到原样；昼夜照常起作用', async () => {
   const { MaterialLib } = await import('../src/render/materials.js');
   const mats = new MaterialLib({});

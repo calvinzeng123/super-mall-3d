@@ -16,6 +16,16 @@ export function savedTier(mode,storage=globalThis.localStorage){
   }catch{return 'auto';}
 }
 
+/** 等页面画完 n 帧（切到后台不画：最多等 wait 毫秒） */
+export function afterFrames(n,wait=4000,raf=globalThis.requestAnimationFrame){
+  return new Promise((done)=>{
+    if(typeof raf!=='function'){done();return;}
+    const timer=setTimeout(done,wait);
+    const tick=()=>{if(--n<=0){clearTimeout(timer);done();}else raf(tick);};
+    raf(tick);
+  });
+}
+
 let bootGuard=null;
 /** 载入出错（main.js 的 catch，之后点一下整页刷新）：擦掉「正在进入」，下次不当成被系统关掉 */
 export function bootFailed(){bootGuard?.fail();}
@@ -42,6 +52,8 @@ export async function startRuntime(mode,onProgress=()=>{}) {
   if(mode==='jimao'){
     const {createJimaoGame}=await import('./jimao/run.js');
     window.__jimao=await createJimaoGame(app,{onProgress:(label,p)=>onProgress(label,.76+p*.24)});
+    // 第一帧（头一回把看得见的模型传上显卡）在加载画面后面画完再揭开：不然揭开以后画面先定住好几秒
+    app.hold=false;await afterFrames(2);
   }else if(mode==='fps'){
     const {createFPSGame}=await import('./fps/game.js');
     window.__fps=await createFPSGame(app,{onProgress:(label,p)=>onProgress(label,.76+p*.24)});

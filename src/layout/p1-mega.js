@@ -136,7 +136,14 @@ function noHoles(mp, depth = 0) {
 const INFILL_BOX = (() => { const pts = [...INFILL.A, ...INFILL.B]; return [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))]; })();
 const bboxHit = (p, [x0, z0, x1, z1]) => p.some(([x, z]) => x >= x0 && x <= x1 && z >= z0 && z <= z1) || (Math.min(...p.map((q) => q[0])) < x1 && Math.max(...p.map((q) => q[0])) > x0 && Math.min(...p.map((q) => q[1])) < z1 && Math.max(...p.map((q) => q[1])) > z0);
 const inside = ([x, z], P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
-const hit = (a, b) => clipping.intersection([[close(a)]], [[close(b)]]).length > 0;
+/** 多边形的包围盒 [x0, x1, z0, z1] */
+const bounds = (P) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of P) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } return [x0, x1, z0, z1]; };
+// 两块多边形压没压上：包围盒完全分开的（绝大多数）先排除，不进裁剪库——结果一样，裁剪一次要几十微秒，布局里要问几十万次
+const hit = (a, b) => {
+  const A = bounds(a), B = bounds(b);
+  if (A[1] < B[0] || B[1] < A[0] || A[3] < B[2] || B[3] < A[2]) return false;
+  return clipping.intersection([[close(a)]], [[close(b)]]).length > 0;
+};
 
 /** 多边形往里收 m 米（凸多边形，判相邻是否真的压上用） */
 const shrink = (P, m) => grow(P, -m);
@@ -266,7 +273,12 @@ function unsnapper(...polysList) {
     for (const dx of [0, -1, 1, -2, 2, -3, 3]) for (const dz of [0, -1, 1, -2, 2, -3, 3]) { const r = k(dx, dz); if (r) return [r[0], r[1]]; } return q; });
 }
 const mpArea = (mp) => mp.reduce((n, poly) => n + poly.reduce((m, ring, i) => m + (i ? -1 : 1) * Math.abs(area(open(ring))), 0), 0);
-const overlapArea = (a, mp) => { try { return mpArea(clipping.intersection([[close(a)]], mp)); } catch { return 0; } };
+// 压上的面积：包围盒完全分开的直接是 0（同 hit，省掉裁剪）
+const overlapArea = (a, mp) => {
+  const A = bounds(a), B = bounds(mp.flat(2));
+  if (A[1] < B[0] || B[1] < A[0] || A[3] < B[2] || B[3] < A[2]) return 0;
+  try { return mpArea(clipping.intersection([[close(a)]], mp)); } catch { return 0; }
+};
 
 export function applyP1Mega(layout) {
   const P1 = layout.buildings.find((b) => b.id === 'P1');
@@ -695,7 +707,17 @@ function megaIslands(layout, befores) {
   const box = (x, z, hx, hz) => [[x - hx, z - hz], [x + hx, z - hz], [x + hx, z + hz], [x - hx, z + hz]];
   for (const lv of layout.levels.filter((l) => l.building === 'P1' && ['1F', ...UPPER].includes(l.short) && befores[l.id])) {
     const walks = lv.walk.filter((w) => w.mega || w.plaza || /-m\d+$/.test(w.id));
-    const onWalk = (q) => walks.some((w) => inside(q, w.poly));
+    // 点在不在走道上：同一个格点每种岛都要问一遍，记下来；包围盒外的走道块不用逐边判断（射线法在包围盒外本来就是「不在」）
+    const walkBoxes = walks.map((w) => bounds(w.poly)), walkMemo = new Map();
+    const onWalk = (q) => {
+      const k = `${q[0]},${q[1]}`;
+      let v = walkMemo.get(k);
+      if (v === undefined) {
+        v = walks.some((w, i) => { const b = walkBoxes[i]; return q[0] >= b[0] && q[0] <= b[1] && q[1] >= b[2] && q[1] <= b[3] && inside(q, w.poly); });
+        walkMemo.set(k, v);
+      }
+      return v;
+    };
     const blocked = [...lv.units.flatMap((u) => u.polys), ...lv.voids.map((v) => v.poly), ...keepOuts(layout, lv), ...(lv.rooms || []).flatMap((r) => r.polys || []),
       ...(lv.navObstacles || []).map((o) => o.poly), ...M.gaps.filter((g) => g.level === lv.id).map((g) => g.poly),
       ...layout.entrances.filter((e) => e.level === lv.id || e.to === lv.id).map((e) => { const [x, z] = midSeg(e.seg); return box(x, z, 5, 5); }),
@@ -726,13 +748,18 @@ function megaIslands(layout, befores) {
     // 最后再用休息区（三人沙发 + 圆茶几 + 地毯 + 落地绿植，2.6 × 4 米）填剩下的大块空地
     const want = [['kiosk', 1.5, 1, 3.5], ['cafe', 3.5, 2.5, 3], ['kiosk', 1.5, 1, 3.5], ['cafe', 3.5, 2.5, 3], ['kiosk', 1.5, 1, 3.5],
       ...Array.from({ length: 10 }, () => ['garden', 3, 2, 2.5]), ...Array.from({ length: 4 }, () => ['lounge', 1.3, 2, 2.2])];
+    // 这一段里 blocked 不再变：同一个格点、同样大小的四周（十几个岛只有四种大小）压没压上障碍只算一次
+    const blockMemo = new Map();
     for (const [kind, hx, hz, m] of want) {
       let best = null;
       for (let x = Math.min(...xs) + 4; x < Math.max(...xs) - 4; x += 3) for (let z = Math.min(...zs) + 4; z < Math.max(...zs) - 4; z += 3) {
         if (!(inInfill([x, z]) || inBand([x, z])) || placed.some((p) => Math.hypot(p.x - x, p.z - z) < (['garden', 'lounge'].includes(kind) || ['garden', 'lounge'].includes(p.kind) ? 9 : 14))) continue;
         const clearBox = box(x, z, hx + m, hz + m);
         if (![...clearBox, [x, z]].every(onWalk)) continue;
-        if (blocked.some((b) => hit(clearBox, b))) continue;
+        const bk = `${x},${z},${hx + m},${hz + m}`;
+        let blockedHere = blockMemo.get(bk);
+        if (blockedHere === undefined) blockMemo.set(bk, blockedHere = blocked.some((b) => hit(clearBox, b)));
+        if (blockedHere) continue;
         // 离 A、B 中心近的优先（走道最宽的地方），A、B 轮流
         const score = Math.min(...[[-135, -185], [-190, -130]].map(([cx, cz]) => Math.hypot(x - cx, z - cz)));
         if (!best || score < best.score) best = { x, z, score };
