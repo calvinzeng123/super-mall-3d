@@ -240,14 +240,14 @@ node perf/game-entry.cjs --entry=siege --play=10 --out=/tmp/entry
 
 ### 发布到 Cloudflare Pages（2026-11-23 起，代替 Netlify）
 - 用户已在 Cloudflare 建好令牌「云澜汇」（只有 Account → Cloudflare Pages → Edit 一项权限，不限 IP、不过期）。
-- 这个会话太长，安全表单存不进去；用户要自己在**环境设置**里加：会话标题栏的云端环境菜单 → Edit → Network secrets，主机 `api.cloudflare.com`、头 `Authorization`、值是 `Bearer <令牌>`。**新开的会话才会带上。**
+- （作废，别再照做：Network secret 会让上传失败，原因见下面）当时的做法：用户自己在**环境设置**里加：会话标题栏的云端环境菜单 → Edit → Network secrets，主机 `api.cloudflare.com`、头 `Authorization`、值是 `Bearer <令牌>`。**新开的会话才会带上。**
 - **现在的部署步骤（2026-12-25 按这个走通）**：环境变量里已有 `CLOUDFLARE_API_TOKEN`，账号 ID 见下面，不用再问用户。
   1. 验证令牌：`curl -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify`，应返回 `active`。
-  2. 在要发布的提交上：`npm ci`（云端加文首那两个 registry 参数）→ `npm run build:netlify` → `node scripts/prepare-cloudflare.mjs` → `npm test`（云端约 13 分钟）。
+  2. 在要发布的提交上：`npm ci`（云端加 `--registry=https://registry.npmjs.org --replace-registry-host=always`）→ `npm run build:netlify` → `node scripts/prepare-cloudflare.mjs` → `npm test`（云端约 13 分钟）。
   3. 把 `dist/netlify` 拷到仓库外，在那个目录运行：`CLOUDFLARE_ACCOUNT_ID=9ddda46aa014ee9b580fc109f5713509 WRANGLER_SEND_METRICS=false npx wrangler pages deploy <拷出来的目录> --project-name yunlan-mall --branch main --commit-hash <完整提交号> --commit-message "<说明>"`。
   4. 核对线上：首页引用的 `main.*.js` 和本地一致，按 `asset-manifest.json` 逐个比 SHA-256，浏览器打开能到主菜单、版本号对得上。然后更新本文件开头。
   - 令牌只有 Pages 权限，房间服务器（Worker）不能用它部署。
-- 线上包 180 个文件（2026-12-25，含 `_headers`，约 70 MB），最大的不到 24 MB，没超 Pages 单文件 25 MB 的上限。
+- 线上包 180 个文件（2026-12-25，含 `_headers`，约 70 MB），最大的 10.3 MB，没超 Pages 单文件 25 MB 的上限。
 - **2026-11-23 实测**：账号 ID `9ddda46aa014ee9b580fc109f5713509`，Pages 项目 `yunlan-mall` 已经用接口建好（`yunlan-mall.pages.dev`，还没有内容）。账号里另有两个旧站 `yunlan-mall-3d-github`、`yunlan-mall-v5`，用户选了新建，旧站不动。
 - **当时上传卡住的原因（已解决）**：环境的 Network secret 会把**所有**发往 api.cloudflare.com 的请求的 Authorization 头换成令牌。wrangler 上传文件时用的是项目的临时上传凭证（也放在 Authorization 头里），被换掉后报 `Authorization failed [code: 8000013]`。手动用 curl 带上传凭证也一样（已验证）。
 - **办法（已照做，令牌现在在环境变量里）**：在环境设置里删掉 api.cloudflare.com 那条 Network secret，改加环境变量 `CLOUDFLARE_API_TOKEN`（值是令牌本身，不带 Bearer）；开新会话后 wrangler 自己处理两种凭证。发布命令从仓库**外面**的目录运行（在仓库里跑 `wrangler pages project create` 会被它当成 Workers 项目，自动改 package.json、.gitignore，还生成 wrangler.jsonc、.assetsignore，这次已撤销）。
