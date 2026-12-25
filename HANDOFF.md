@@ -1,6 +1,6 @@
 # 交接文档 · 云澜汇园区 3D
 
-> **仓库与分支（2026-12-25 更新）**：`main` 是默认分支，12-25 已快进到 `acb8d5d`（摇杆修复和进场优化都在里面）。第十二轮界面（下面第一节）在 `claude/vigilant-maxwell-3q44us`，合进 `main` 要用户点头。旧分支 `feat/explore-v4`（以前的默认分支）、`claude/loving-galileo-3u22m4`、`fix/liquid-glass-navigation` 的提交全都已经包含在这条线里，已删除；`feat/fps-gameplay-v5` 上 10 月 20 日三个从没合并的 v5 枪战提交（后来的围城 / 零点突围另起炉灶，不依赖它）也随分支一起删了。下面历史章节里提到的这些分支名、`main`、PR 都是当时的状态。
+> **仓库与分支（2026-12-25 更新）**：`main` 是默认分支，12-25 已快进到 `acb8d5d`（摇杆修复和进场优化都在里面）。第十二轮界面（下面第一节）同一天也合进了 `main`。线上仍是第十一轮，都还没部署。旧分支 `feat/explore-v4`（以前的默认分支）、`claude/loving-galileo-3u22m4`、`fix/liquid-glass-navigation` 的提交全都已经包含在这条线里，已删除；`feat/fps-gameplay-v5` 上 10 月 20 日三个从没合并的 v5 枪战提交（后来的围城 / 零点突围另起炉灶，不依赖它）也随分支一起删了。下面历史章节里提到的这些分支名、`main`、PR 都是当时的状态。
 >
 > 最后更新：2026-11-30。**线上 Cloudflare Pages：https://yunlan-mall.pages.dev**（项目 `yunlan-mall`，提交 `8e36be6`，入口 `assets/main.VO52W4PM.js`，线上入口 JS 的 SHA-256 和本地一致）。**联机服务器：`wss://yunlan-mall-rooms.45q6mmm655.workers.dev`**（`cloud/rooms/`，第九轮已重新部署，版本 `4f4445cb`；4 位房间码和 `meta` 消息和旧服务器不兼容，**网站和房间服务器必须一起部署**）。这一版是第十一轮（游戏画面：光影、调色、材质），见下面「第十一轮」一节；第十轮内容不变；房间服务器这轮没改。全量 `npm test` 1305/1305。
 
