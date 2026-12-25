@@ -6,6 +6,7 @@
 // 放在哪儿由 siege.js 定（武器柜旁、每间放工具的屋里、清掉一道关以后的安全点）。
 import * as THREE from 'three';
 import { AMMO } from './ammo.js';
+import { icon, keycap } from './ui/theme.js';
 
 /** heal：回多少；time：用多久（秒）；max：带几个；color：地上那圈光的颜色。light：伤到多少以内算轻伤（先吃药） */
 export const SUPPLY = Object.freeze({
@@ -100,7 +101,7 @@ export function createSupplies(G, { scene, ui = null, actions = null, ammo = nul
     if (hud) {
       hud.classList.toggle('off', !enabled);
       hud.classList.toggle('busy', !!busy);
-      hud.firstChild.innerHTML = busy ? `<b>${busy.kind === 'medkit' ? '包扎中…' : '吃药…'}</b>` : `医疗包 <b>${inv.medkit}</b>　止痛药 <b>${inv.pills}</b>${any ? '　<i>H 治疗</i>' : ''}`;
+      hud.firstChild.innerHTML = busy ? `<b>${busy.kind === 'medkit' ? '包扎中…' : '吃药…'}</b>` : `<em class="${inv.medkit ? '' : 'none'}">${icon('medkit')}医疗包<b>${inv.medkit}</b></em><em class="${inv.pills ? '' : 'none'}">${icon('pills')}止痛药<b>${inv.pills}</b></em>${any ? `<i>${keycap('H')}治疗</i>` : ''}`;
       hud.querySelector('u').style.width = busy ? `${Math.min(100, busy.t / busy.time * 100)}%` : '0';
     }
     if (btn) { btn.classList.toggle('off', !enabled); btn.classList.toggle('empty', !any); btn.querySelector('span').textContent = `治疗 ${inv.medkit + inv.pills}`; }

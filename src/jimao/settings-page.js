@@ -12,6 +12,7 @@
 export const SETTINGS_CATEGORIES = Object.freeze([
   Object.freeze({ id: 'settings', zh: '画面', en: 'GRAPHICS', desc: '画面质量、视野和全屏；卡的时候在「性能微调」里降分辨率、关阴影。' }),
   Object.freeze({ id: 'input', zh: '操作', en: 'CONTROLS', desc: '视角灵敏度、反转视角、辅助瞄准和触屏自动开火。' }),
+  Object.freeze({ id: 'ui', zh: '界面', en: 'INTERFACE', desc: '字幕、战斗界面的大小和透明度、小地图。' }),
   Object.freeze({ id: 'audio', zh: '声音', en: 'AUDIO', desc: '游戏的总音量。' }),
   Object.freeze({ id: 'controls', zh: '键位', en: 'KEY BINDINGS', desc: '看和改键盘按键；鼠标、手柄、电梯的操作说明。', descRead: '键盘、鼠标、手柄、电梯的操作说明（改键要用电脑）。' }),
   Object.freeze({ id: 'touch', zh: '触屏布局', en: 'TOUCH LAYOUT', desc: '手机、平板上的摇杆、按键和 HUD 摆在哪、多大；触屏操作说明。' }),
@@ -33,6 +34,13 @@ export const SETTINGS_ROWS = Object.freeze([
   { key: 'sens', cat: 'input', group: '视角', desc: '鼠标 / 触屏转动视角的快慢。' },
   { key: 'invert', cat: 'input', group: '视角', desc: '往上推鼠标时视角往下（飞行摇杆的习惯）。' },
   { key: 'ctl', cat: 'input', group: '辅助', box: true },
+  { key: 'subSize', cat: 'ui', group: '字幕', desc: '无线电字幕的字号。' },
+  { key: 'subBg', cat: 'ui', group: '字幕', desc: '字幕后面垫什么：「底板」最好读，「无」最干净。' },
+  { key: 'subSpeaker', cat: 'ui', group: '字幕', desc: '字幕前面写不写是谁在说话。' },
+  { key: 'subSample', cat: 'ui', group: '字幕', note: true },
+  { key: 'hudScale', cat: 'ui', group: '战斗界面', desc: '弹药、血量、任务、小地图、标记这些字和图的大小。触屏按键的大小在「触屏布局」里调。' },
+  { key: 'hudAlpha', cat: 'ui', group: '战斗界面', desc: '调低更不挡画面；准星、命中和受伤提示不受影响。' },
+  { key: 'mapRotate', cat: 'ui', group: '战斗界面', desc: '开：人朝哪、地图哪边就朝上。关：地图固定北在上，箭头跟着人转。' },
   { key: 'volume', cat: 'audio', group: '音量', desc: '游戏里所有声音的总音量。' },
   { key: 'keys', cat: 'controls', group: '键盘按键', desc: '打开改键：点一个动作，再按想用的键。' },
   { key: 'layout', cat: 'touch', group: '布局', desc: '拖动调整摇杆、触屏按键和 HUD 的位置、大小、透明度。' },
@@ -112,6 +120,7 @@ export function createSettingsPage(menuRoot, hooks = {}) {
     sens: rowOf('#s-sens'), invert: rowOf('[data-act="invert"]'), ctl: $('.jm-ctl'),
     volume: rowOf('#s-vol'),
     keys: rowOf('[data-act="jm-keys"]'), layout: rowOf('[data-act="jm-layout"]'), squad: rowOf('[data-act="jm-squad"]'),
+    ...(hooks.uiRows ? { ...hooks.uiRows.rows, subSample: hooks.uiRows.sample } : {}), // 界面偏好（ui/prefs-rows.js 新建的几行）
   };
   const has = new Set(Object.keys(found).filter((k) => found[k]));
   const plan = settingsPlan(has);
@@ -146,7 +155,7 @@ export function createSettingsPage(menuRoot, hooks = {}) {
   if (settingsPane) settingsPane.textContent = '';
   if (controlsPane) controlsPane.textContent = '';
   const groupHead = (name, en = '') => { const h = doc.createElement('h4'); h.className = 'st-group'; h.innerHTML = `<span>${esc(name)}</span>${en ? `<small>${esc(en)}</small>` : ''}`; return h; };
-  const GROUP_EN = { 画质: 'QUALITY', 显示: 'DISPLAY', 性能微调: 'PERFORMANCE', 视角: 'VIEW', 辅助: 'ASSIST', 音量: 'VOLUME', 键盘按键: 'KEYBOARD', 布局: 'LAYOUT', 队友: 'SQUAD' };
+  const GROUP_EN = { 画质: 'QUALITY', 显示: 'DISPLAY', 性能微调: 'PERFORMANCE', 视角: 'VIEW', 辅助: 'ASSIST', 字幕: 'SUBTITLES', 战斗界面: 'HUD', 音量: 'VOLUME', 键盘按键: 'KEYBOARD', 布局: 'LAYOUT', 队友: 'SQUAD' };
   const tag = (row, key, desc) => { row.classList.add('st-row'); row.dataset.k = key; if (desc) row.dataset.desc = desc; row.tabIndex = -1; };
   for (const c of plan) {
     const pane = panes[c.id];
@@ -285,6 +294,7 @@ export function createSettingsPage(menuRoot, hooks = {}) {
       if (hooks.menus?.settings?.invertY) $('[data-act="invert"]')?.click();
       hooks.actions?.resetControls?.();
     },
+    ui() { hooks.uiPrefs?.reset(); },
     audio() { setRange('#s-vol', Math.round(defaults.volume * 100)); },
     controls() { hooks.keybinds?.reset?.(); refresh(); },
     touch() { hooks.layoutEditor?.reset?.(); },

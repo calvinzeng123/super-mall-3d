@@ -38,7 +38,7 @@ export function createUiPrefs(storage = globalThis.localStorage) {
     el.style.setProperty('--jm-hud-scale', String(cur.hudScale));
     el.style.setProperty('--jm-hud-alpha', String(cur.hudAlpha));
     el.style.setProperty('--jm-sub-scale', String(SUB_SIZES[cur.subSize]));
-    if (el.dataset) { el.dataset.subBg = cur.subBg; el.dataset.subSpeaker = cur.subSpeaker ? '1' : '0'; el.dataset.mapRotate = cur.mapRotate ? '1' : '0'; }
+    if (el.dataset) { el.dataset.subBg = cur.subBg; el.dataset.subSpeaker = cur.subSpeaker ? '1' : '0'; el.dataset.mapRotate = cur.mapRotate ? '1' : '0'; el.dataset.hudDim = cur.hudAlpha < 1 ? '1' : '0'; }
   }
   return {
     get: () => ({ ...cur }),

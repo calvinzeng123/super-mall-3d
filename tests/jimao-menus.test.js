@@ -123,10 +123,10 @@ test('run.js 接上「返回主菜单」：returnToTitle、带上联机和关卡
 });
 
 // ---------------------------------------------------------------- ③ 设置页
-test('设置页：七类都排得出来，每一项只出现一次；没有队友时没有「玩法」，说明页（键位、触屏、关于）总在', () => {
+test('设置页：八类都排得出来，每一项只出现一次；没有队友时没有「玩法」，说明页（键位、触屏、关于）总在', () => {
   const plan = settingsPlan();
-  assert.deepEqual(plan.map((c) => c.id), ['settings', 'input', 'audio', 'controls', 'touch', 'game', 'about']);
-  assert.deepEqual(plan.map((c) => c.zh), ['画面', '操作', '声音', '键位', '触屏布局', '玩法', '关于']);
+  assert.deepEqual(plan.map((c) => c.id), ['settings', 'input', 'ui', 'audio', 'controls', 'touch', 'game', 'about']);
+  assert.deepEqual(plan.map((c) => c.zh), ['画面', '操作', '界面', '声音', '键位', '触屏布局', '玩法', '关于']);
   for (const c of plan) { assert.ok(c.en && /^[A-Z ·]+$/.test(c.en), c.id); assert.ok(c.desc, c.id); }
   const keys = plan.flatMap((c) => c.groups.flatMap((g) => g.keys));
   assert.deepEqual([...keys].sort(), SETTINGS_ROWS.map((r) => r.key).sort());
@@ -134,9 +134,9 @@ test('设置页：七类都排得出来，每一项只出现一次；没有队�
   for (const r of SETTINGS_ROWS) if (!r.box && !r.note) assert.ok(r.desc, `${r.key} 没有说明`);
   for (const k of ['maxFps', 'resolution', 'shadows', 'aa', 'fx', 'crowd', 'enemies', 'assist', 'autoFire']) assert.ok(BOX_DESC[k], k);
   const phone = settingsPlan(new Set(SETTINGS_ROWS.map((r) => r.key).filter((k) => k !== 'keys' && k !== 'squad' && k !== 'fs')));
-  assert.deepEqual(phone.map((c) => c.id), ['settings', 'input', 'audio', 'controls', 'touch', 'about']);
+  assert.deepEqual(phone.map((c) => c.id), ['settings', 'input', 'ui', 'audio', 'controls', 'touch', 'about']);
   assert.deepEqual(phone.find((c) => c.id === 'controls').groups, []);
-  assert.equal(SETTINGS_CATEGORIES.length, 7);
+  assert.equal(SETTINGS_CATEGORIES.length, 8);
 });
 
 test('设置页键盘：↑↓ 选、→/Enter 进右边、←/Esc 回左栏、←→ 调滑杆 / 分段 / 开关、左栏 Esc 交给原游戏关面板', () => {

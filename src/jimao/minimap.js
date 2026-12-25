@@ -7,8 +7,12 @@
 import { NAV } from '../layout/nav.js';
 import { toW } from '../layout/geom.js';
 import { floorLabel } from './lift.js';
+import { UI_COLOR, icon } from './ui/theme.js';
 
 export const MINIMAP = Object.freeze({ range: 42, size: 148, touchSize: 104, hz: 12, blip: 2.5 });
+/** 画布上的颜色（和 ui/theme.js 一套）：目标琥珀、路线和电梯浅蓝、敌人红，其余都是骨白的深浅 */
+const INK = Object.freeze({ bed: 'rgba(9, 11, 13, .58)', wall: 'rgba(236, 232, 223, .42)', rim: 'rgba(236, 232, 223, .3)', tick: 'rgba(236, 232, 223, .5)', north: UI_COLOR.fg, me: '#ffffff', stairs: 'rgba(236, 232, 223, .8)', lift: UI_COLOR.ally, route: UI_COLOR.ally, goal: UI_COLOR.accent, enemy: UI_COLOR.danger });
+const HINT_ICON = Object.freeze({ goal: 'diamond', slope: 'stairs', lift: 'lift' });
 const KIND_NAME = { escalator: '扶梯', 'interior-stair': '楼梯', 'protected-stair': '楼梯', 'exterior-stair': '楼梯', ramp: '坡道', exit: '出口坡道' };
 
 /** 世界坐标 → 小地图坐标（人在原点、面朝上；返回 [右, 上]，单位米）。原游戏面朝 (−sin yaw, −cos yaw) */
@@ -89,7 +93,7 @@ export function createMinimap(G, { nav, layout, ui = null, guide = null, hidden 
   G.events?.on?.('enemy:fire', onFire);
 
   function resize() {
-    const want = G.input?.touch ? MINIMAP.touchSize : MINIMAP.size, ratio = Math.min(2, globalThis.devicePixelRatio || 1);
+    const want = Math.round((G.input?.touch ? MINIMAP.touchSize : MINIMAP.size) * (G.uiPrefs?.get().hudScale ?? 1)), ratio = Math.min(2, globalThis.devicePixelRatio || 1);
     if (want === size && canvas.width === Math.round(size * ratio)) return;
     size = want; px = ratio; canvas.width = canvas.height = Math.round(size * ratio); canvas.style.width = canvas.style.height = `${size}px`;
     root.style.setProperty('--jm-map', `${size}px`);
@@ -99,7 +103,9 @@ export function createMinimap(G, { nav, layout, ui = null, guide = null, hidden 
     const p = G.player, st = G.physics?.stateOf?.(p.pos);
     if (!st) return;
     resize();
-    const F = nav.floors.get(st.floor), R = MINIMAP.range, half = canvas.width / 2, k = (half - 2 * px) / R, yaw = p.yaw;
+    const F = nav.floors.get(st.floor), R = MINIMAP.range, half = canvas.width / 2, k = (half - 2 * px) / R;
+    // 设置里关掉「跟着视角转」：地图固定北在上，箭头和视野扇形转（toMap 用的朝向是 0，人的朝向单独画）
+    const spin = G.uiPrefs?.get().mapRotate ?? true, yaw = spin ? p.yaw : 0, face = spin ? 0 : -p.yaw;
     const key = `${st.floor}/${Math.floor(p.pos.x / NAV.cell)}/${Math.floor(p.pos.z / NAV.cell)}`;
     if (key !== wallKey && F) { wallKey = key; walls = wallsAround(F, p.pos.x, p.pos.z, R + NAV.cell); verts = verticalsOn(nav, st.floor); label.textContent = floorName(st.floor); }
     const P = (x, z) => { const [u, v] = toMap(x - p.pos.x, z - p.pos.z, yaw); return [half + u * k, half - v * k]; };
@@ -107,21 +113,21 @@ export function createMinimap(G, { nav, layout, ui = null, guide = null, hidden 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.save();
     ctx.beginPath(); ctx.arc(half, half, half - px, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = 'rgba(10, 13, 15, 0.62)'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = INK.bed; ctx.fillRect(0, 0, canvas.width, canvas.height);
     // 墙线
-    ctx.strokeStyle = 'rgba(232, 228, 218, 0.5)'; ctx.lineWidth = Math.max(1, px * 0.9); ctx.beginPath();
+    ctx.strokeStyle = INK.wall; ctx.lineWidth = Math.max(1, px * 0.9); ctx.beginPath();
     for (const w of walls) { const a = P(w.x0, w.z0), b = P(w.x1, w.z1); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
     ctx.stroke();
     // 楼梯扶梯（三角：朝上 = 上楼）和电梯（方块）
     for (const v of verts) {
       const [x, y] = P(v.x, v.z); if (Math.hypot(x - half, y - half) > half) continue;
-      if (v.kind === 'lift') { ctx.fillStyle = '#7dd3ff'; ctx.fillRect(x - 3 * px, y - 3 * px, 6 * px, 6 * px); }
-      else { ctx.fillStyle = '#b6f0c8'; const s = 4.5 * px, d = v.up ? -1 : 1; ctx.beginPath(); ctx.moveTo(x, y + d * s); ctx.lineTo(x - s, y - d * s * 0.7); ctx.lineTo(x + s, y - d * s * 0.7); ctx.closePath(); ctx.fill(); }
+      if (v.kind === 'lift') { ctx.fillStyle = INK.lift; ctx.fillRect(x - 3 * px, y - 3 * px, 6 * px, 6 * px); }
+      else { ctx.fillStyle = INK.stairs; const s = 4.5 * px, d = v.up ? -1 : 1; ctx.beginPath(); ctx.moveTo(x, y + d * s); ctx.lineTo(x - s, y - d * s * 0.7); ctx.lineTo(x + s, y - d * s * 0.7); ctx.closePath(); ctx.fill(); }
     }
     // 路线
     const route = guide?.route || [];
     if (route.length > 1) {
-      ctx.strokeStyle = 'rgba(120, 220, 255, 0.95)'; ctx.lineWidth = 2.2 * px; ctx.lineJoin = 'round'; ctx.beginPath();
+      ctx.strokeStyle = INK.route; ctx.lineWidth = 2.2 * px; ctx.lineJoin = 'round'; ctx.beginPath();
       let pen = false;
       for (const r of route) { if (Math.abs(r.y - p.pos.y) > 2.5) { pen = false; continue; } const [x, y] = P(r.x, r.z); if (pen) ctx.lineTo(x, y); else { ctx.moveTo(x, y); pen = true; } }
       ctx.stroke();
@@ -129,48 +135,48 @@ export function createMinimap(G, { nav, layout, ui = null, guide = null, hidden 
     // 开过枪的敌人
     for (const b of blips) {
       if (Math.abs(b.y - p.pos.y) > 4) continue;
-      const [x, y] = P(b.x, b.z); ctx.globalAlpha = Math.min(1, b.t / 0.8); ctx.fillStyle = '#ff4a3d'; ctx.beginPath(); ctx.arc(x, y, 3.2 * px, 0, Math.PI * 2); ctx.fill();
+      const [x, y] = P(b.x, b.z); ctx.globalAlpha = Math.min(1, b.t / 0.8); ctx.fillStyle = INK.enemy; ctx.beginPath(); ctx.arc(x, y, 3.2 * px, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
     // 无人机侦察（三连杀奖励）：这一层附近所有敌人都显示，外加一圈往外扩的扫描线
     if ((G.score?.uav || 0) > 0) {
-      ctx.fillStyle = '#ff6a5c';
+      ctx.fillStyle = INK.enemy;
       for (const e of G.enemies?.list || []) {
         if (!e.alive || !e.active || Math.abs(e.pos.y - p.pos.y) > 4) continue;
         const [x, y] = P(e.pos.x, e.pos.z); if (Math.hypot(x - half, y - half) > half) continue;
         ctx.beginPath(); ctx.arc(x, y, 3 * px, 0, Math.PI * 2); ctx.fill();
       }
       const sweep = ((G.time?.t || 0) % 1.6) / 1.6;
-      ctx.strokeStyle = `rgba(255, 179, 71, ${0.55 * (1 - sweep)})`; ctx.lineWidth = 1.5 * px; ctx.beginPath(); ctx.arc(half, half, sweep * half, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = `rgba(240, 169, 58, ${0.55 * (1 - sweep)})`; ctx.lineWidth = 1.5 * px; ctx.beginPath(); ctx.arc(half, half, sweep * half, 0, Math.PI * 2); ctx.stroke();
     }
     // 视野扇形（朝上，人看的方向）：一眼看出地图是跟着视角转的
     { const g = ctx.createRadialGradient(half, half, 0, half, half, half * 0.85); g.addColorStop(0, 'rgba(255, 236, 200, 0.28)'); g.addColorStop(1, 'rgba(255, 236, 200, 0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(half, half); ctx.arc(half, half, half * 0.85, -Math.PI / 2 - 0.62, -Math.PI / 2 + 0.62); ctx.closePath(); ctx.fill(); }
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(half, half); ctx.arc(half, half, half * 0.85, face - Math.PI / 2 - 0.62, face - Math.PI / 2 + 0.62); ctx.closePath(); ctx.fill(); }
     ctx.restore();
     // 目标：在范围里画菱形，出了范围贴在圆边上；在别的楼层带 ▲▼
     const tg = guide?.target;
     if (tg) {
       let [x, y] = P(tg.x, tg.z); const d = Math.hypot(x - half, y - half), lim = half - 7 * px;
       if (d > lim) { x = half + (x - half) / d * lim; y = half + (y - half) / d * lim; }
-      ctx.fillStyle = '#ffb347'; ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)'; ctx.lineWidth = px; const s = 5 * px;
+      ctx.fillStyle = INK.goal; ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)'; ctx.lineWidth = px; const s = 5 * px;
       ctx.beginPath(); ctx.moveTo(x, y - s); ctx.lineTo(x + s, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s, y); ctx.closePath(); ctx.fill(); ctx.stroke();
       const dy = (tg.y ?? p.pos.y) - p.pos.y;
       if (Math.abs(dy) > 2.5) { ctx.font = `${9 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText(dy > 0 ? '▲' : '▼', x, y - s - 2 * px); }
     }
     // 人（朝上的箭头）、圆边、北
-    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(half, half - 6 * px); ctx.lineTo(half + 4.5 * px, half + 5 * px); ctx.lineTo(half, half + 2.5 * px); ctx.lineTo(half - 4.5 * px, half + 5 * px); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(232, 228, 218, 0.55)'; ctx.lineWidth = 1.5 * px; ctx.beginPath(); ctx.arc(half, half, half - px, 0, Math.PI * 2); ctx.stroke();
+    ctx.save(); ctx.translate(half, half); ctx.rotate(face); ctx.fillStyle = INK.me; ctx.beginPath(); ctx.moveTo(0, -6 * px); ctx.lineTo(4.5 * px, 5 * px); ctx.lineTo(0, 2.5 * px); ctx.lineTo(-4.5 * px, 5 * px); ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.strokeStyle = INK.rim; ctx.lineWidth = px; ctx.beginPath(); ctx.arc(half, half, half - px, 0, Math.PI * 2); ctx.stroke();
     // 圆边上每 45° 一道刻度（跟着方位转），正上方一个小三角 = 现在朝的方向
-    ctx.strokeStyle = 'rgba(232, 228, 218, 0.45)'; ctx.lineWidth = px; ctx.beginPath();
+    ctx.strokeStyle = INK.tick; ctx.lineWidth = px; ctx.beginPath();
     for (let i = 0; i < 8; i++) { const [u, v] = toMap(Math.sin(i * Math.PI / 4), -Math.cos(i * Math.PI / 4), yaw), r0 = half - px * (i % 2 ? 4 : 6), r1 = half - px; ctx.moveTo(half + u * r0, half - v * r0); ctx.lineTo(half + u * r1, half - v * r1); }
     ctx.stroke();
-    ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.moveTo(half - 4 * px, 0); ctx.lineTo(half + 4 * px, 0); ctx.lineTo(half, 5 * px); ctx.closePath(); ctx.fill();
+    if (spin) { ctx.fillStyle = INK.tick; ctx.beginPath(); ctx.moveTo(half - 3.5 * px, 0); ctx.lineTo(half + 3.5 * px, 0); ctx.lineTo(half, 4.5 * px); ctx.closePath(); ctx.fill(); }
     const [nu, nv] = toMap(0, -1, yaw); // 北 = −z
-    ctx.fillStyle = 'rgba(232, 228, 218, 0.9)'; ctx.font = `600 ${9 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = INK.north; ctx.font = `600 ${9 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('北', half + nu * (half - 9 * px), half - nv * (half - 9 * px));
     // 下一步
     const h = guide?.next, text = h ? (h.kind === 'lift' && h.dist < 4 ? `${h.text.split(' · ')[0]} · ${G.input?.touch ? '点 ▲▼' : '按 Z / X'} 选楼层` : h.text) : '';
-    if (text !== lastHint) { lastHint = text; hintEl.textContent = text; hintEl.dataset.kind = h?.kind || ''; }
+    if (text !== lastHint) { lastHint = text; hintEl.textContent = text; if (text) hintEl.insertAdjacentHTML('afterbegin', icon(HINT_ICON[h.kind] || 'diamond')); hintEl.dataset.kind = h?.kind || ''; }
   }
   function floorName(id) {
     const F = nav.floors.get(id), lv = layout.levels.find((l) => l.id === (F?.parentFloor || F?.level?.id || id)), b = lv && layout.buildings.find((q) => q.id === lv.building);

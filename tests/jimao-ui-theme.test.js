@@ -69,3 +69,36 @@ test('run.js：主题和四个区的覆盖层排在样式表最后，偏好落�
   assert.match(src, /const uiPrefs = createUiPrefs\(\), unprefs = uiPrefs\.apply\(ui\);/);
   assert.match(src, /unprefs\(\); ui\.remove\(\);/);
 });
+
+test('四个区的样式只用统一规范里的变量：字体不另起、字号都跟着界面缩放、花括号配平', async () => {
+  const { HUD_CSS } = await import('../src/jimao/ui/hud.css.js'), { NARRATIVE_CSS } = await import('../src/jimao/ui/narrative.css.js');
+  const { NAV_CSS } = await import('../src/jimao/ui/nav.css.js'), { MENUS_CSS } = await import('../src/jimao/ui/menus.css.js');
+  for (const [name, css] of Object.entries({ HUD_CSS, NARRATIVE_CSS, NAV_CSS, MENUS_CSS })) {
+    const body = css.replace(/\/\*[^]*?\*\//g, '');
+    assert.ok(body.trim().length > 500, `${name} 不再是空的占位`);
+    assert.equal((body.match(/\{/g) || []).length, (body.match(/\}/g) || []).length, `${name} 花括号`);
+    assert.doesNotMatch(body, /PingFang|YaHei|monospace|system-ui/, `${name} 不自己写字体名`);
+    assert.doesNotMatch(body, /#ffb347|#ff5a4a|#78dcff/i, `${name} 不用旧的橙 / 红 / 蓝`);
+    for (const m of body.matchAll(/var\((--jm-[a-z0-9-]+)/g)) assert.ok(THEME_CSS.includes(`${m[1]}:`) || HUD_CSS.includes(`${m[1]}:`) || body.includes(`${m[1]}:`) || m[1] === '--jm-map', `${name} 用了没定义的 ${m[1]}`);
+  }
+  assert.match(NARRATIVE_CSS, /calc\(17px \* var\(--jm-sub-scale\)\)/, '字幕大小读界面偏好');
+  for (const bg of ['scrim', 'box']) assert.ok(NARRATIVE_CSS.includes(`data-sub-bg="${bg}"`), bg);
+  assert.match(NARRATIVE_CSS, /data-sub-speaker="0"/);
+  assert.match(HUD_CSS, /:not\(\.h-cross\):not\(\.h-hit\):not\(\.h-arcs\)/, '调淡界面时准星、命中、受伤方向不跟着淡');
+  assert.match(HUD_CSS, /--jm-t-m: calc\(\d+ \* var\(--jm-u\)\)/, '各模块原来的字号档也跟着缩放');
+});
+
+test('设置页「界面」：六项都在同一类里，滑杆范围和存的时候夹的范围一致；小地图读「跟着视角转」', async () => {
+  const { UI_SLIDERS } = await import('../src/jimao/ui/prefs-rows.js'), { settingsPlan } = await import('../src/jimao/settings-page.js');
+  const keys = settingsPlan().find((c) => c.id === 'ui').groups.flatMap((g) => g.keys);
+  for (const k of Object.keys(UI_PREF_DEFAULTS)) assert.ok(keys.includes(k), k);
+  for (const [k, q] of Object.entries(UI_SLIDERS)) {
+    assert.equal(normalizeUiPrefs({ [k]: q.min / 100 })[k], q.min / 100, `${k} 下限`); assert.equal(normalizeUiPrefs({ [k]: q.max / 100 })[k], q.max / 100, `${k} 上限`);
+    assert.equal(normalizeUiPrefs({ [k]: q.min / 100 - 0.2 })[k], q.min / 100); assert.equal(normalizeUiPrefs({ [k]: q.max / 100 + 0.2 })[k], q.max / 100);
+  }
+  const map = readFileSync(new URL('../src/jimao/minimap.js', import.meta.url), 'utf8');
+  assert.match(map, /yaw = spin \? p\.yaw : 0, face = spin \? 0 : -p\.yaw/);
+  assert.doesNotMatch(map, /fillStyle = '#|strokeStyle = '#/, '画布上的颜色都从 INK 取');
+  const run = readFileSync(new URL('../src/jimao/run.js', import.meta.url), 'utf8');
+  assert.match(run, /if \(MOBILE\) document\.documentElement\.classList\.add\('is-touch'\);/, '手机第一次摸屏幕以前就按触屏排布');
+});

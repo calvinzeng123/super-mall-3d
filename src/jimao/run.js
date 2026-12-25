@@ -8,6 +8,7 @@ import * as J from './vendor/game.js';
 import { UI_CSS } from './vendor/ui-css.js';
 import { THEME_CSS } from './ui/theme.js';
 import { createUiPrefs } from './ui/prefs.js';
+import { createPrefRows } from './ui/prefs-rows.js';
 import { HUD_CSS } from './ui/hud.css.js';
 import { NARRATIVE_CSS } from './ui/narrative.css.js';
 import { NAV_CSS } from './ui/nav.css.js';
@@ -129,6 +130,8 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   const ui = document.createElement('div'); ui.id = 'ui'; document.body.append(ui);
   // 界面偏好（字幕大小 / 底、界面缩放 / 透明度、小地图转不转）：落成 #ui 上的 CSS 变量和 data- 属性，设置页写、各区读（ui/prefs.js）
   const uiPrefs = createUiPrefs(), unprefs = uiPrefs.apply(ui);
+  // 手机上第一次摸屏幕以前就按触屏排布 HUD：原游戏等到第一次 touchstart 才加 is-touch，开场那段字幕会先按电脑的位置压在任务栏上
+  if (MOBILE) document.documentElement.classList.add('is-touch');
 
   // ---- 共享上下文 ----
   const viewCamera = new THREE.PerspectiveCamera(J.PLAYER.viewFov || 54, camera.aspect, 0.01, 10);
@@ -576,7 +579,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   G.stickAnchor = (x, y) => stickOrigin(layoutEditor.stick(), x, y);
   Object.defineProperty(G, 'stickScale', { configurable: true, get: () => layoutEditor.stickScale() });
   // 键盘按键可改（keybinds.js）：设置面板里「键盘按键 · 修改」，手机上不显示
-  let settingsPage = null;
+  let settingsPage = null, prefRows = null;
   const keybinds = createKeybinds(G, { onClose: () => settingsPage?.refresh() });
   const fsRow = ui.querySelector('[data-row="fs"]');
   if (fsRow) {
@@ -606,8 +609,9 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
   }
 
   // 设置页重排成整页（settings-page.js）：上面这些行（原游戏的、性能微调、辅助瞄准、键位布局、改键、诊断、队友）都建好以后再搬，存的键、监听都不变
+  prefRows = createPrefRows(uiPrefs);
   settingsPage = createSettingsPage(ui.querySelector('.menu') || ui, {
-    menus: G.game.menus, tuning, actions, keybinds, layoutEditor, squad, diag, perks, touch: MOBILE || !!G.input?.touch,
+    menus: G.game.menus, tuning, actions, keybinds, layoutEditor, squad, diag, perks, uiPrefs, uiRows: prefRows, touch: MOBILE || !!G.input?.touch,
     keyActions: keybinds.available && !MOBILE ? KEY_ACTIONS : null, keyText: (a) => keysFor(G.input.keyMap, a).map(keyLabel).join(' / '),
     defaults: { quality: MOBILE ? 'low' : 'medium', fov: 74, sens: 1, volume: 0.8 },
   });
@@ -642,7 +646,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
     setTimeout(() => {
       if (G.game?.state !== 'playing') return;
       if (!director.state?.checkpoint && !director.state?.restore && !(coop?.mode === 'client') && J.RADIO?.intro) G.hud?.radio?.(J.RADIO.intro, 4.2);
-      const inp = G.input; if (inp && inp.mode === 'lock' && !inp.locked && !inp.touch) G.hud?.message?.('点一下画面：捕获鼠标后才能转视角、开火', 6);
+      const inp = G.input; if (inp && inp.mode === 'lock' && !inp.locked && !inp.touch && !MOBILE) G.hud?.message?.('点一下画面：捕获鼠标后才能转视角、开火', 6);
     }, 1200);
   });
   if (lobbyHold && coop && !params.shot) { /* 联机入口：等大厅里开打（主机「开始游戏」/ 客户端收到开局）；标题那一步什么都不跑 */ }
@@ -661,7 +665,7 @@ export async function createJimaoGame(app, { onProgress = () => {} } = {}) {
       bgStop(); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', bgSync);
       for (const f of [drawView, finish]) ctx.afterRender.splice(ctx.afterRender.indexOf(f), 1);
       env.render = baseRender; env.outerPost = false; env.labelPass = true; grade.dispose(); tuning.dispose(); layoutEditor.dispose(); hudLayout.dispose(); keybinds.dispose(); diag.dispose(); stick.dispose();
-      if (gunTimer) clearInterval(gunTimer); unprefs(); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); perks.dispose(); home.dispose(); settingsPage?.dispose(); coop?.dispose(); dust.dispose(); squadTorches?.dispose(); emergency?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();
+      if (gunTimer) clearInterval(gunTimer); prefRows?.dispose(); unprefs(); ui.remove(); style.remove(); for (const l of lights) l.removeFromParent(); actions.dispose(); minimap.dispose(); cuts.dispose(); stairs.dispose(); roofGun?.dispose(); siege?.dispose(); squad?.dispose(); bars?.dispose(); routeDress?.dispose(); viewLight.dispose(); supplies?.dispose(); coopRules?.dispose(); perks.dispose(); home.dispose(); settingsPage?.dispose(); coop?.dispose(); dust.dispose(); squadTorches?.dispose(); emergency?.dispose(); blackout.dispose(); zombies?.dispose(); G.score?.dispose(); dressing.dispose(); G.arms?.dispose?.(); director.dispose(); ammo.dispose(); guide.dispose();
     },
   };
 }

@@ -9,6 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toW } from '../layout/geom.js';
 import { sandbagGeometry, DRESS } from './dressing.js';
 import { MEM } from '../render/device.js';
+import { icon, keycap } from './ui/theme.js';
 import { worldWear } from '../render/pbr.js';
 
 /**
@@ -125,7 +126,7 @@ export function createBarricades(G, { scene, zombies, ui = null, D = DEFENSE } =
   if (ui && typeof document !== 'undefined') { el = document.createElement('div'); el.className = 'jm-walls off'; ui.append(el); }
   const say = (t, s = 2) => G.hud?.message?.(t, s);
   function paint() {
-    if (el) { el.classList.toggle('off', !enabled || count <= 0); el.innerHTML = `路障<b>${count}</b>B 摆放`; }
+    if (el) { el.classList.toggle('off', !enabled || count <= 0); el.innerHTML = `${icon('barricade')}路障<b>${count}</b>${keycap('B')}摆放`; }
     if (btn) { btn.classList.toggle('off', !enabled); btn.classList.toggle('empty', count <= 0); btn.innerHTML = `<span>路障 ${count}</span>`; }
   }
   function give(n) { const b = count; count = Math.min(D.carry, count + Math.max(0, n | 0)); paint(); return count - b; }
