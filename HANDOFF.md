@@ -1,10 +1,10 @@
 # 交接文档 · 云澜汇园区 3D
 
-> **仓库与分支（2026-12-25 更新）**：`main` 是默认分支，12-25 已快进到 `acb8d5d`（摇杆修复和进场优化都在里面）。第十二轮界面（下面第一节）同一天也合进了 `main`。线上仍是第十一轮，都还没部署。旧分支 `feat/explore-v4`（以前的默认分支）、`claude/loving-galileo-3u22m4`、`fix/liquid-glass-navigation` 的提交全都已经包含在这条线里，已删除；`feat/fps-gameplay-v5` 上 10 月 20 日三个从没合并的 v5 枪战提交（后来的围城 / 零点突围另起炉灶，不依赖它）也随分支一起删了。下面历史章节里提到的这些分支名、`main`、PR 都是当时的状态。
+> **仓库与分支（2026-12-25 更新）**：`main` 是默认分支，12-25 已快进到 `acb8d5d`（摇杆修复和进场优化都在里面）。第十二轮界面（下面第一节）同一天也合进了 `main`。12-25 已把 `main`（`a0efc9b`）部署上线。旧分支 `feat/explore-v4`（以前的默认分支）、`claude/loving-galileo-3u22m4`、`fix/liquid-glass-navigation` 的提交全都已经包含在这条线里，已删除；`feat/fps-gameplay-v5` 上 10 月 20 日三个从没合并的 v5 枪战提交（后来的围城 / 零点突围另起炉灶，不依赖它）也随分支一起删了。下面历史章节里提到的这些分支名、`main`、PR 都是当时的状态。
 >
-> 最后更新：2026-11-30。**线上 Cloudflare Pages：https://yunlan-mall.pages.dev**（项目 `yunlan-mall`，提交 `8e36be6`，入口 `assets/main.VO52W4PM.js`，线上入口 JS 的 SHA-256 和本地一致）。**联机服务器：`wss://yunlan-mall-rooms.45q6mmm655.workers.dev`**（`cloud/rooms/`，第九轮已重新部署，版本 `4f4445cb`；4 位房间码和 `meta` 消息和旧服务器不兼容，**网站和房间服务器必须一起部署**）。这一版是第十一轮（游戏画面：光影、调色、材质），见下面「第十一轮」一节；第十轮内容不变；房间服务器这轮没改。全量 `npm test` 1305/1305。
+> 最后更新：2026-12-25。**线上 Cloudflare Pages：https://yunlan-mall.pages.dev**（项目 `yunlan-mall`，提交 `a0efc9b`，入口 `assets/main.ZVVMTMA3.js`，设置里的版本号 `2026-12-25 07:49 a0efc9b`，部署 ID `8e463b8b`；线上 178 个文件的 SHA-256 和本地构建全部一致）。这一版是第十二轮界面 + 进场优化 + 手机摇杆修复，见下面各节。**联机服务器：`wss://yunlan-mall-rooms.45q6mmm655.workers.dev`**（`cloud/rooms/`，还是第九轮部署的版本 `4f4445cb`；从上一版 `8e36be6` 到这一版，`cloud/` 和 `src/jimao/coop/` 都没改，所以没重新部署。以后改了联机消息，**网站和房间服务器必须一起部署**）。全量 `npm test` 1323/1323。上一版线上是第十一轮（`8e36be6`，`main.VO52W4PM.js`，部署 ID `ed11de37`），要退回可在 Cloudflare 后台回滚到它。
 
-### 第十二轮 · 界面四个区改样子、设置页加「界面」（2026-12-25，**没部署**）
+### 第十二轮 · 界面四个区改样子、设置页加「界面」（2026-12-25，已上线 `a0efc9b`）
 11-30 铺的地基（见下面「第十二轮 · 界面往 3A 靠」）这次用上了，四个 `src/jimao/ui/*.css.js` 不再是空的：
 
 - **战斗界面**（`hud.css.js`）：开头把原游戏和各模块的变量（`--signal`、`--bone`、`--f-*`、`--jm-t-*`、`--jm-c-*`）接到 `theme.js`，颜色、字体、字号一处改全跟着变，字号都乘界面缩放。弹药 / 血量是大号窄体数字，去掉框子；队友浅蓝、弹尽和低血红、琥珀只留给目标和「现在按这个」。治疗、路障前面有线框图标和按键帽（`supplies.js`、`siege-defense.js`）。
@@ -15,15 +15,17 @@
 - **顺手修的**：手机第一次摸屏幕以前 HUD 按电脑排布，开场字幕压在任务栏上（`run.js` 里 `MOBILE` 时先加 `is-touch`）；手机上不再提示「捕获鼠标」；页面全局的 `.empty` 带内边距，把没货的治疗 / 路障键图标挤成一个小点；暂停时字幕不再从菜单底下露出来。
 - **没做**：竖屏只跟着变颜色字体，没有单独排；阵亡 / 结算、电梯卡、巨尸血条、载具血条、拆弹计时只改了样式，没有逐个实机截图；真机没测。
 
-**验证（12-25）**：全量 `npm test` 1323/1323。打包版在 Chromium 里 1440×900 和手机横屏模拟各走一遍丧尸围城开局、暂停、设置「界面」，截图看过（零点突围没单独截）。`dist/artifact.html`、`dist/mall.html` 没重新提交，部署前要 `npm run build:netlify`。
+**验证（12-25）**：全量 `npm test` 1323/1323。打包版在 Chromium 里 1440×900 和手机横屏模拟各走一遍丧尸围城开局、暂停、设置「界面」，截图看过（零点突围没单独截）。`dist/artifact.html`、`dist/mall.html` 没重新提交（仓库里还是第十一轮的），要最新的单文件版先 `npm run build`。
 
 **摇杆修复复测（`dd09b35`，手机模拟、真实触摸事件）**：把松手事件拦掉，人确实一直走（移动量 0.78）；点一下别处 → 0；切后台 → 自动暂停，回来继续 → 0；重新推 → 0.78。不用再改，等真机确认。
 
 **进场性能复测（`perf/game-entry.cjs --entry=siege --play=5`，一次）**：点进去到能玩 42.4 秒，内存峰值合计 1668 MB、显卡进程 525 MB，着色器 259，每帧约 880 次绘制——和 12-14 的数字在测量误差以内，新界面没有拖慢。页面进程峰值仍约 1 GB，要继续压就从下面「还剩的大头」第一条（画布贴图传完就扔）做起，先等真机反馈。
 
+**线上核对（12-25，部署后）**：桌面 1280×720 的 Chromium（软件渲染）打开正式站，22.9 秒进主菜单，版本号正确，没有脚本报错。没在线上进关卡，真机没测；云端网络连不到房间服务器，联机也没测。另外第一次打开时正好在同时下载全部文件做核对，网络很挤，页面弹出了「3D 引擎没有加载出来」：`src/shell.html` 里 25 秒内主脚本没跑起来就弹，这段是老代码、这轮没改，网很慢的用户也可能碰到。
+
 锁文件里的包地址指向 `registry.npmmirror.com`，云端访问不了时用 `npm ci --registry=https://registry.npmjs.org --replace-registry-host=always`。
 
-### 优化 · 进游戏卡、爆内存（2026-12-14，**没部署**）
+### 优化 · 进游戏卡、爆内存（2026-12-14，12-25 已上线 `a0efc9b`）
 用户原话：「你现在继续进行游戏的优化，我希望你将这个游戏的效率提升 100倍，每次进入都是卡卡的，都会爆内存」。
 
 **先说结论**：100 倍做不到——卡和爆内存的根子是「一进来要编多少着色器、传多少模型和贴图」，不是哪段代码慢了 100 倍。这一轮把进场时白做的事砍掉了。手机模拟里量到（省内存档；改动前的版本另外构建、同一个测量脚本，同一时间段前后交替各量两次）：
@@ -72,7 +74,7 @@ node perf/game-entry.cjs --entry=siege --play=10 --out=/tmp/entry
 
 **测试**：新增 `tests/jimao-perf-entry.test.js`（雾外不画、预热着色器、等着色器编完、加载节奏、压缩包围球、楼层索引按需建）和 `tests/jimao-blackout.test.js` 一条（开局直接停电）。全量 `npm test` **1321/1321**（新克隆要先 `npm run build` 生成 `src/render/*-data.js`）。第一遍有 3 条没过（`hdr-lighting.test.js` 的极致档 / outerPost）：测试里的假环境不跑构造函数，`labelPass` 是 undefined 被当成「不画标注」；改成只有 `=== false` 才不画以后全过。
 
-### 修复 · 手机切出去再切回来，人一直往一个方向走（2026-12-05，**没部署**）
+### 修复 · 手机切出去再切回来，人一直往一个方向走（2026-12-05，12-25 已上线 `a0efc9b`）
 用户原话：「有些时候我手机版切出去再切回来，那个移动方向键好像就一直会往一个方向移动，无论如何操作暂停都是这样，只有删后台重开才可以」。
 
 - **原因**：`src/jimao/touch-stick.js` 的备用摇杆只靠 `pointerup / pointercancel / lostpointercapture` 松开。拇指按着摇杆时切出去（上滑回桌面、拉通知栏这类系统手势常从左下角起手），系统把手指吞了，这几个事件都不来：备用摇杆一直当拇指按着，每帧原游戏的移动是 0 时就把最后那个方向写进去；新按下的手指也不认（`id !== null` 就不收），暂停也不清（原游戏暂停时 `setGameplay(false)` 清了自己的摇杆，这里没有）。所以只有重开页面才好。
@@ -80,7 +82,7 @@ node perf/game-entry.cjs --entry=siege --play=10 --out=/tmp/entry
 - **顺手**：`hud-layout.js` 的左手开火键（`fire2`）同一个毛病——`touchend` 被吞以后这个键再也按不动；现在新按下时如果原来那根已不在 `e.touches` 里就换成新的。
 - **验证**：`tests/jimao-missions.test.js` 新增「备用摇杆不卡死」一条（后台、失焦、收起页面、回来点一下、卡住时重按、两指不误松、暂停、退出摘监听）。另在 Chromium 手机横屏模拟里用真实触摸事件、拦掉松手事件来复现：改之前卡住后一直输出往前 `[0,1]`，怎么点都不停；改之后回来点一下就停，重按跟新手指走。真机没测。全量 `npm test`（先 `npm run build` 生成数据文件）1312 条 1311 过，挂的一条是 `jimao.test.js`「真人敌人：巡逻沿着导航网格走」的「走动了」，和这次改的文件无关，单独跑 9 次过 8 次，是原来就有的偶发。
 
-### 第十二轮 · 界面往 3A 靠：只铺了地基（2026-11-30，提交 `f62f94c`，**没打包、没部署**，线上仍是第十一轮）
+### 第十二轮 · 界面往 3A 靠：只铺了地基（2026-11-30，提交 `f62f94c`，12-25 随 `a0efc9b` 上线）
 目标是把游戏界面（HUD、字幕 / 对话、导航 / 小地图、菜单）从「二十几个模块各挑一套橙色、各定一个字号」统一成一套。这一轮只做了公共的地基，四个区的实际改样子**还没开始**：
 
 - **字体**（`src/jimao/ui/hud-font.js`、`scripts/jimao/bake-hud-font.mjs`、`assets/fonts/BarlowCondensed-*.woff2`）：游戏界面的数字和拉丁字母用 Barlow Condensed（SIL OFL 1.1）500 / 600 / 700，子集化到只剩 ASCII 和几个符号，base64 进 `hud-font.js`（单文件版也能用），字体名 `JmNum`。中文继续用系统黑体。素材署名页（`scripts/build-netlify.mjs`）和 `assets/fonts/SOURCES.txt` 已补上出处和许可。
@@ -239,15 +241,16 @@ node perf/game-entry.cjs --entry=siege --play=10 --out=/tmp/entry
 ### 发布到 Cloudflare Pages（2026-11-23 起，代替 Netlify）
 - 用户已在 Cloudflare 建好令牌「云澜汇」（只有 Account → Cloudflare Pages → Edit 一项权限，不限 IP、不过期）。
 - 这个会话太长，安全表单存不进去；用户要自己在**环境设置**里加：会话标题栏的云端环境菜单 → Edit → Network secrets，主机 `api.cloudflare.com`、头 `Authorization`、值是 `Bearer <令牌>`。**新开的会话才会带上。**
-- 新会话里用户说「部署」时：
-  1. 先请用户给 Account ID（不是密码，地址栏 `dash.cloudflare.com/` 后面 32 位那串）。
-  2. 依次运行：`npm run build:netlify`、`node scripts/prepare-cloudflare.mjs`，再运行 `CLOUDFLARE_ACCOUNT_ID=<ID> CLOUDFLARE_API_TOKEN=dummy WRANGLER_SEND_METRICS=false npx wrangler pages deploy dist/netlify --project-name yunlan-mall --branch main`。令牌由代理注入请求头，命令里只放占位值。
-  3. 第一次发布前项目还不存在，先运行 `npx wrangler pages project create yunlan-mall --production-branch main`（同样带上面那几个变量）。
-  4. 上线地址应是 `https://yunlan-mall.pages.dev`，发完写回本文件第 3 行。
-- 线上包 110 个文件，最大的不到 20 MB，没超 Pages 单文件 25 MB 的上限。
+- **现在的部署步骤（2026-12-25 按这个走通）**：环境变量里已有 `CLOUDFLARE_API_TOKEN`，账号 ID 见下面，不用再问用户。
+  1. 验证令牌：`curl -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify`，应返回 `active`。
+  2. 在要发布的提交上：`npm ci`（云端加文首那两个 registry 参数）→ `npm run build:netlify` → `node scripts/prepare-cloudflare.mjs` → `npm test`（云端约 13 分钟）。
+  3. 把 `dist/netlify` 拷到仓库外，在那个目录运行：`CLOUDFLARE_ACCOUNT_ID=9ddda46aa014ee9b580fc109f5713509 WRANGLER_SEND_METRICS=false npx wrangler pages deploy <拷出来的目录> --project-name yunlan-mall --branch main --commit-hash <完整提交号> --commit-message "<说明>"`。
+  4. 核对线上：首页引用的 `main.*.js` 和本地一致，按 `asset-manifest.json` 逐个比 SHA-256，浏览器打开能到主菜单、版本号对得上。然后更新本文件开头。
+  - 令牌只有 Pages 权限，房间服务器（Worker）不能用它部署。
+- 线上包 180 个文件（2026-12-25，含 `_headers`，约 70 MB），最大的不到 24 MB，没超 Pages 单文件 25 MB 的上限。
 - **2026-11-23 实测**：账号 ID `9ddda46aa014ee9b580fc109f5713509`，Pages 项目 `yunlan-mall` 已经用接口建好（`yunlan-mall.pages.dev`，还没有内容）。账号里另有两个旧站 `yunlan-mall-3d-github`、`yunlan-mall-v5`，用户选了新建，旧站不动。
-- **上传卡住的原因**：环境的 Network secret 会把**所有**发往 api.cloudflare.com 的请求的 Authorization 头换成令牌。wrangler 上传文件时用的是项目的临时上传凭证（也放在 Authorization 头里），被换掉后报 `Authorization failed [code: 8000013]`。手动用 curl 带上传凭证也一样（已验证）。
-- **办法**：在环境设置里删掉 api.cloudflare.com 那条 Network secret，改加环境变量 `CLOUDFLARE_API_TOKEN`（值是令牌本身，不带 Bearer）；开新会话后 wrangler 自己处理两种凭证。发布命令从仓库**外面**的目录运行（在仓库里跑 `wrangler pages project create` 会被它当成 Workers 项目，自动改 package.json、.gitignore，还生成 wrangler.jsonc、.assetsignore，这次已撤销）。
+- **当时上传卡住的原因（已解决）**：环境的 Network secret 会把**所有**发往 api.cloudflare.com 的请求的 Authorization 头换成令牌。wrangler 上传文件时用的是项目的临时上传凭证（也放在 Authorization 头里），被换掉后报 `Authorization failed [code: 8000013]`。手动用 curl 带上传凭证也一样（已验证）。
+- **办法（已照做，令牌现在在环境变量里）**：在环境设置里删掉 api.cloudflare.com 那条 Network secret，改加环境变量 `CLOUDFLARE_API_TOKEN`（值是令牌本身，不带 Bearer）；开新会话后 wrangler 自己处理两种凭证。发布命令从仓库**外面**的目录运行（在仓库里跑 `wrangler pages project create` 会被它当成 Workers 项目，自动改 package.json、.gitignore，还生成 wrangler.jsonc、.assetsignore，这次已撤销）。
 
 ### 丧尸围城新流程：锁在店里 → 商场三层、二层、一层 → 住宅楼 → 楼顶（2026-11-22）
 **没有部署**。提交 `651a392`（只有刀开局、移速、范围）→ `f1e06f5`（封门、路障）→ `0b16213`（商场段重做）→ 之后的收尾提交。用户定的：不限时长；住宅楼三道关和直升机机枪扫楼保持原样。
