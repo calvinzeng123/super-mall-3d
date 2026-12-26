@@ -2,6 +2,7 @@
 // 商场走道的筒灯、社区住宅各个房间的吸顶灯，位置在搭建时记在楼层上（ctx.levels[id].lamps）；漫游走到那一层时，
 // 从里面挑离相机最近的几盏点亮：地面和墙面有真实的明暗，亮面地板上能看到灯的高光。
 // 灯不投影（每盏投影都要把场景多画一遍）。盏数由画质设置的「室内灯光」决定，0 是不开；不开时这个模块什么也不占。
+// 这些灯也吃供电（ctx.mats.power，和灯具、招牌、LED 屏同一个数）：丧尸围城停电（jimao/blackout.js）时跟着暗下去，断电后整池隐藏。
 import * as THREE from 'three';
 
 /**
@@ -9,7 +10,8 @@ import * as THREE from 'three';
  * 商场层高 4.6 米左右配 30，住宅 2.6 米配 9，落在地面上都是 0.4 上下。
  * reach 以外的灯不参与；fade 是换灯时淡入淡出的时间（秒）。
  */
-export const INDOOR_LIGHT = Object.freeze({ reach: 18, power: 30, homePower: 9, color: '#ffe6c4', angle: 1.12, penumbra: 0.85, distance: 12, fade: 0.35 });
+export const INDOOR_LIGHT = Object.freeze({ reach: 18, power: 30, homePower: 9, color: '#ffe6c4', angle: 1.12, penumbra: 0.85, distance: 12, fade: 0.35,
+  off: 0.02 }); // off：供电低于这个数就当断电，整池隐藏
 
 /**
  * 从灯位里挑离相机最近的 count 盏，并给每盏一个 0…1 的权重：排在最后、马上要被换下去的那盏权重趋近 0，
@@ -51,10 +53,10 @@ export function createIndoorLighting(ctx) {
     get assignments() { return pool.map((p) => (p.lamp >= 0 ? { lamp: p.lamp, level: +p.level.toFixed(2) } : null)); },
     update(dt, elapsed, app) {
       const count = ctx.quality?.indoorLights || 0, id = app.state.explore?.level, L = id ? ctx.levels[id] : null, lamps = L?.lamps;
-      const on = count > 0 && !!lamps?.length;
+      const power = ctx.mats?.power ?? 1, on = count > 0 && !!lamps?.length && power > INDOOR_LIGHT.off;
       // 不亮的灯也占着着色器里的灯位，所以用不上时整池隐藏
       if (group.visible !== on) { group.visible = on; clock = Infinity; }
-      if (app.env) app.env.lampTarget = on ? 1 : 0;
+      if (app.env) app.env.lampTarget = on ? power : 0;
       if (!on) { levelId = null; return; }
       if (pool.length !== count) resize(count);
       clock += dt;
@@ -79,7 +81,7 @@ export function createIndoorLighting(ctx) {
       const step = dt / INDOOR_LIGHT.fade;
       for (const p of pool) {
         p.level += Math.max(-step, Math.min(step, p.target - p.level));
-        p.light.intensity = p.power * p.level;
+        p.light.intensity = p.power * p.level * power;
       }
     },
     dispose() { resize(0); group.removeFromParent(); },

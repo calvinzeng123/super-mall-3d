@@ -103,6 +103,9 @@ export function ceilingRelief(ctx, b, lv) {
   }
 }
 
+/** 停电（mats.power = 0）时板底的自发光留几成：0.02 → 约 #0b0c0d。 */
+export const SOFFIT_DARK = 0.02;
+
 /** 车库天花的梁：截面和间距（m）。 */
 export const GARAGE_BEAM = Object.freeze({ width: 0.4, depth: 0.45, bay: 8.1, reach: 5.6, step: 0.5, min: 1.2 });
 
@@ -130,7 +133,11 @@ export function garageCeiling(ctx, b, lv, { batch = null } = {}) {
   if (soffits.length) {
     // 朝下的面只吃得到地面反上来的光，偏暗偏黄：颜色给浅一点，再垫一点自发光
     const mat = new THREE.MeshStandardMaterial({ color: '#d4d7d7', roughness: 0.95, metalness: 0, side: THREE.BackSide, emissive: '#2c2e2f' });
-    ctx.mats.onNight?.((t) => mat.emissive.setRGB(0.17 + t * 0.06, 0.18 + t * 0.06, 0.185 + t * 0.07));
+    // 白天也垫着这层自发光（车库里全靠灯），所以光有昼夜不够：再乘上供电（mats.power）。停电时只留 SOFFIT_DARK，接近全黑，手电照上去才显得出来
+    ctx.mats.onNight?.((t) => {
+      const k = SOFFIT_DARK + (1 - SOFFIT_DARK) * (ctx.mats.power ?? 1);
+      mat.emissive.setRGB((0.17 + t * 0.06) * k, (0.18 + t * 0.06) * k, (0.185 + t * 0.07) * k);
+    });
     detailFor(mat, ctx.mats.surfaces, 'garageSoffit'); // 车库顶板：清水混凝土的模板纹
     const mesh = new THREE.Mesh(soffits.length > 1 ? mergeGeometries(soffits, false) : soffits[0], mat);
     if (soffits.length > 1) soffits.forEach((g) => g.dispose());

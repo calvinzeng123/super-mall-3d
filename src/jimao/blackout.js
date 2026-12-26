@@ -353,7 +353,12 @@ export function createBlackout({ app, scene, camera, viewLayer = 0, rng = Math.r
      * 丧尸围城一进来就是停电，第一帧的雾已经拉近，远平面跟着收（fog-cull.js），第一帧只传近处的模型——
      * 不然第一帧按三公里的雾把整片园区都传上去，手机上卡十来秒、内存冲顶。
      */
-    snap() { level = enabled ? 1 : 0; open = openTarget; },
+    snap() {
+      level = enabled ? 1 : 0; open = openTarget;
+      // 供电也马上断：室内灯池（render/indoor-lighting.js）排在停电前面更新，等到第一次 update 才断电的话，第一帧还会按八盏灯亮着画（着色器也按那个盏数多编一套）。
+      // 自发光多少由后面的 setNight / update 定；glowNow 记 1（正常夜景），第一次 update 一定会重设，关掉、销毁时也知道要还原
+      if (mats && level > 0) { mats.power = B.power; glowNow = 1; mats.setNight(mats.night ?? 0); }
+    },
     /** 手电阴影图现在多大（0 = 不投）；不投手电影子的大网格有几个（调试、实拍用） */
     get shadowSize() { return shadowSize; }, get bigCasters() { return bigList.length; },
     /** 人在室外 / 直升机上（0–1）：雾退远 */

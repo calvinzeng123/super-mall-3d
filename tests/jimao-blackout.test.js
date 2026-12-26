@@ -71,6 +71,30 @@ test('开局直接停电（snap）：不用 1.4 秒慢慢暗下来，第一帧�
   b.dispose();
 });
 
+test('室内灯池跟着停电走（真的 blackout + 真的灯池）：第一帧就不亮；关掉停电恢复原样；没 update 过就销毁也还原供电', async () => {
+  const { createIndoorLighting, INDOOR_LIGHT } = await import('../src/render/indoor-lighting.js');
+  const { scene, camera, env, mats, app } = world();
+  const ctx = { scene, camera, mats, dynamic: [], quality: { indoorLights: 8 }, levels: { mall: { lamps: Array.from({ length: 12 }, (_, i) => [i * 3, 4.4, 0]) } } };
+  app.state.explore = { level: 'mall' };
+  const lights = createIndoorLighting(ctx), b = createBlackout({ app, scene, camera, rng: () => 0.5, probe: () => null });
+  const frames = (n) => { for (let i = 0; i < n; i++) { env.step(); lights.update(1 / 30, 0, app); b.update(1 / 30); } }; // 和游戏里一样：灯池先更新，停电后更新
+  // 开局直接停电（run.js：snap 之后把天黑也拉到位）：灯池第一次更新就是断电的
+  b.enabled = true; b.snap(); env.step(); mats.setNight(env.night);
+  lights.update(1 / 30, 0, app);
+  assert.deepEqual([lights.active, env.lampTarget], [false, 0], '第一帧就不亮，不多编一套带八盏灯的着色器');
+  b.update(1 / 30); assert.ok(Math.abs(mats.night - BLACKOUT.glow) < 0.01, `第一次 update 就接手室内自发光：${mats.night}`);
+  frames(90); assert.equal(lights.active, false);
+  // 关掉：供电、灯池都回来
+  b.enabled = false; frames(120);
+  const top = () => Math.max(...scene.getObjectByName('indoor-light-pool').children.filter((o) => o.isSpotLight).map((s) => s.intensity));
+  assert.deepEqual([mats.power, mats.night, lights.lightCount, env.lampTarget, top()], [1, 0, 8, 1, INDOOR_LIGHT.power]);
+  // 不是开局、中途切过来：渐变完也灭
+  b.enabled = true; frames(90); assert.deepEqual([lights.active, env.lampTarget], [false, 0]);
+  b.enabled = false; frames(90); assert.equal(mats.power, 1);
+  b.enabled = true; b.snap(); assert.equal(mats.power, BLACKOUT.power); b.dispose(); assert.equal(mats.power, 1, '还没 update 过就退出');
+  lights.dispose();
+});
+
 test('供电：灯具、招牌、LED 屏在断电时都暗下去，恢复供电回到原样；昼夜照常起作用', async () => {
   const { MaterialLib } = await import('../src/render/materials.js');
   const mats = new MaterialLib({});

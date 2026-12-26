@@ -334,6 +334,24 @@ test('车库天花：板底只从下面看得见，梁和管线只挂在头顶�
   }
 });
 
+test('车库板底的自发光跟着供电走：停电时接近全黑，来电恢复；普通漫游的白天、夜里和原来的数一样', () => {
+  const lv = { id: 'G-B1', kind: 'parking', elev: -4.5, height: 4.5, walk: [] };
+  const above = { id: 'G-1F', kind: 'retail', elev: 0, slab: { pieces: [{ outer: square(0, 0, 40, 40), holes: [] }] } };
+  const hooks = [], added = [], B = { frame: (f, fn) => fn(), get: () => ({ box() {} }) };
+  const mats = { night: 0, power: 1, onNight(fn) { hooks.push(fn); fn(this.night); }, setNight(t) { this.night = t; for (const h of hooks) h(t); } };
+  const ctx = { depthCues: true, mats, lvById: { 'G-B1': lv, 'G-1F': above }, levels: { 'G-B1': { batch: B, base: { add: (m) => added.push(m) } } } };
+  garageCeiling(ctx, { id: 'G', kind: 'mall', levels: ['G-B1', 'G-1F'] }, lv, { batch: B });
+  const { emissive } = added[0].material, at = (power, night) => { mats.power = power; mats.setNight(night); return emissive.toArray(); };
+  const plain = (t) => [0.17 + t * 0.06, 0.18 + t * 0.06, 0.185 + t * 0.07];
+  const same = (a, b, msg) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-12, msg));
+  for (const t of [0, 0.5, 1]) same(at(1, t), plain(t), `漫游 night=${t} 不变`);
+  // 停电（blackout.js 的写法：power 0、自发光留 0.07）：不比宣传片里手调的 #0b0d10 亮
+  const target = new THREE.Color('#0b0d10');
+  assert.ok(Math.max(...at(0, 0.07)) <= Math.max(target.r, target.g, target.b), `停电 ${emissive.getHexString()}`);
+  assert.ok(Math.max(...at(0, 1)) < 0.006, '断了电，昼夜怎么变都不亮');
+  same(at(1, 1), plain(1), '来电恢复夜景'); same(at(1, 0), plain(0), '回到白天');
+});
+
 test('车库天花：两条交叉的车道，后做的那条的梁和管线不伸进先做的那一片（头顶不交叉成一团）', () => {
   const F = frame(0, 0, 0, 'G'), X = frame(30, 13, 35, 'X'); // X：斜着穿过主车道的一条短车道
   const main = { id: 'main', kind: 'aisle', frame: F, rect: rect(0, 10, 60, 16) };

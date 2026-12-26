@@ -304,6 +304,34 @@ test('室内灯光：走到有灯位的楼层才亮，盏数跟着设置走，�
   assert.equal(scene.getObjectByName('indoor-light-pool'), undefined);
 });
 
+test('室内灯光跟着供电走：停电时整池隐藏、lampTarget 归 0；来电后和停电前一模一样；没停过电时亮度一分不差', () => {
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), mats = { power: 1 };
+  const ctx = { scene, camera, mats, dynamic: [], quality: { indoorLights: 8 }, levels: { mall: { lamps: Array.from({ length: 12 }, (_, i) => [i * 3, 4.4, 0]), offset: 0 } } };
+  const lights = createIndoorLighting(ctx), env = {}, app = { state: { explore: { level: 'mall' } }, env };
+  camera.position.set(10, 1.6, 0);
+  const pool = scene.getObjectByName('indoor-light-pool');
+  const run = (n) => { for (let i = 0; i < n; i++) lights.update(.05, 0, app); return pool.children.filter((o) => o.isSpotLight).map((s) => [s.position.x, s.intensity]).sort((a, b) => a[0] - b[0]); };
+  const before = run(60);
+  assert.deepEqual([pool.visible, lights.lightCount, env.lampTarget], [true, 8, 1]);
+  assert.equal(Math.max(...before.map(([, v]) => v)), INDOOR_LIGHT.power, '供电是 1 时亮度不变');
+  // 正在断电：跟着供电一起暗，不是一下子没了
+  mats.power = 0.5;
+  const half = run(1);
+  half.forEach(([x, v], i) => { assert.equal(x, before[i][0]); assert.ok(Math.abs(v - before[i][1] / 2) < 1e-9); });
+  assert.deepEqual([pool.visible, env.lampTarget], [true, 0.5]);
+  // 断电（blackout.js 渐变的末尾供电可能停在千分之几，也算断了）
+  for (const p of [0.004, 0]) {
+    mats.power = p; run(1);
+    assert.deepEqual([pool.visible, lights.active, lights.lightCount, env.lampTarget], [false, false, 0, 0], `供电 ${p}`);
+  }
+  // 来电：重新淡入，稳定以后和停电前一样
+  mats.power = 1;
+  assert.ok(Math.max(...run(1).map(([, v]) => v)) < INDOOR_LIGHT.power * 0.5, '淡入，不是一下子跳亮');
+  assert.deepEqual(run(60), before);
+  assert.deepEqual([pool.visible, lights.lightCount, env.lampTarget], [true, 8, 1]);
+  lights.dispose();
+});
+
 test('灯亮着时把没有方向的补光压一些；不开 HDR 也生效，灯灭了画面和原来一样', () => {
   const { env, renderer, hemi, scene } = fakeEnvironment();
   env.setQuality(resolveQuality({ preset: 'balanced' }));
