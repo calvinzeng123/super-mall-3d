@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { PROP_ASSETS, PROP_PACK } from './prop-data.js';
-import { fetchBinary } from '../fetch-binary.js';
+import { fetchBinary, canGunzip, gunzip } from '../fetch-binary.js';
 import { LITE as MOBILE, MEM } from '../device.js';
 
 const WARM = new THREE.Color(1.0, 0.9, 0.76);
@@ -36,9 +36,9 @@ const bytesOfDataUrl = (url) => {
 };
 
 /** 手机上贴图边长减半（显存降到四分之一），上传显卡后把内存里的那份放掉。 */
-function prepareTexture(texture, anisotropy) {
+function prepareTexture(texture, anisotropy, small = false) {
   const image = texture.image;
-  const shift = MEM.propShift;
+  const shift = small ? 0 : MEM.propShift; // 手机小包里的贴图已经缩好了
   if (shift && image && Math.max(image.width, image.height) > 128) {
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(64, image.width >> shift); canvas.height = Math.max(64, image.height >> shift);
@@ -88,8 +88,17 @@ export function createPropLibrary({ mats = null, anisotropy = 4, onChange = () =
   let loader = null, packData = packBytes, jobs = 0, detail = PROP_DETAIL[tier] || PROP_DETAIL.high;
   const idleWaiters = [];
 
-  async function packed(offset, length) {
-    if (!packData) packData = pack.url.startsWith('data:') ? bytesOfDataUrl(pack.url) : new Uint8Array(await fetchBinary(pack.url, { label: '家具与绿植模型' }));
+  // 省内存档（手机默认）只下缩好贴图、压过的那一包（1.4 MB，原来 3.4 MB）；解不开 gzip 的老浏览器还是下原来那包
+  const phone = !packBytes && pack?.phone && MEM.name === 'compact' && canGunzip() ? pack.phone : null;
+  let packJob = null;
+  /** 整包只下一次：好几个模型同时来要，等的是同一次下载（以前每个都各发一次请求，Safari 不会帮忙合并） */
+  function loadPack(onBytes = () => {}) {
+    if (pack.url.startsWith('data:')) return Promise.resolve(bytesOfDataUrl(pack.url));
+    const src = phone || pack;
+    return fetchBinary(src.url, { label: '家具与绿植模型', onBytes: (n) => onBytes(n, src.bytes || n) }).then((b) => (phone ? gunzip(b) : b)).then((b) => new Uint8Array(b));
+  }
+  async function packed(offset, length, onBytes) {
+    if (!packData) packData = await (packJob ||= loadPack(onBytes).catch((error) => { packJob = null; throw error; }));
     return packData.slice(offset, offset + length).buffer;
   }
   const bytesOf = (url) => (url.startsWith('data:') ? bytesOfDataUrl(url).buffer : fetchBinary(url, { label: '家具与绿植模型' }));
@@ -107,11 +116,11 @@ export function createPropLibrary({ mats = null, anisotropy = 4, onChange = () =
 
   async function parse(record) {
     const [near, far] = await Promise.all([
-      (pack ? packed(record.offset, record.length) : bytesOf(record.url)).then((b) => mesh(b, record.id)),
-      (pack ? packed(record.lodOffset, record.lodLength) : bytesOf(record.lodUrl)).then((b) => mesh(b, record.id)),
+      (pack ? packed(...(phone ? phone.index[record.id].slice(0, 2) : [record.offset, record.length])) : bytesOf(record.url)).then((b) => mesh(b, record.id)),
+      (pack ? packed(...(phone ? phone.index[record.id].slice(2) : [record.lodOffset, record.lodLength])) : bytesOf(record.lodUrl)).then((b) => mesh(b, record.id)),
     ]);
     const source = near.material;
-    const map = source.map ? prepareTexture(source.map, anisotropy) : null;
+    const map = source.map ? prepareTexture(source.map, anisotropy, !!phone) : null;
     const options = {
       map, roughness: source.roughness, metalness: source.metalness, alphaTest: record.alpha ? 0.5 : 0,
       side: record.alpha ? THREE.DoubleSide : THREE.FrontSide, envMapIntensity: 0.7,
@@ -231,7 +240,7 @@ export function createPropLibrary({ mats = null, anisotropy = 4, onChange = () =
     /** 画质档位变了（流畅 / 均衡 / 精细）：换一套细节范围。 */
     setTier(next) { detail = PROP_DETAIL[next] || detail; stats.tier = next; },
     /** 打包发布时先把整包下载好；下载不到就抛错，调用方退回程序化几何。 */
-    async warm() { if (pack && !packData) await packed(0, 0); },
+    async warm(onBytes) { if (pack && !packData) await packed(0, 0, onBytes); },
     /** 所有在路上的模型都解析完、补进场景后才返回（开场用，免得家具一件件冒出来）。 */
     idle: () => (jobs ? new Promise((resolve) => idleWaiters.push(resolve)) : Promise.resolve()),
     /** 共享的几何、材质、贴图：楼层细节换出时不能跟着销毁。 */

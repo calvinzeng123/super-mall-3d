@@ -46,6 +46,11 @@ const surfaces = await generatedData('pbr-data.js', 'SURFACE_ASSETS');
 for (const surface of surfaces) for (const [kind, url] of Object.entries(surface.maps)) {
   surface.maps[kind] = await emitAsset(`${surface.id}-${kind}`, 'jpg', dataBytes(url, 'image/jpeg'), 'texture');
 }
+// 手机小包（scripts/mobile/pack.py）：省内存 / 标准档进游戏只下这几个文件
+const mobile = JSON.parse(await readFile('assets/mobile/manifest.json', 'utf8'));
+const emitMobile = async (key, name, ext, kind) => ({ url: await emitAsset(name, ext, await readFile(`assets/mobile/${mobile[key].file}`), kind), bytes: mobile[key].bytes, index: mobile[key].index });
+const surfacePacks = { color256: await emitMobile('surfaces256', 'surfaces-256', 'bin', 'texture-pack'), all512: await emitMobile('surfaces512', 'surfaces-512', 'bin', 'texture-pack') };
+const propsPhone = await emitMobile('propsCompact', 'props-phone', 'bin.gz', 'prop-pack');
 const suiteURL = await emitAsset('suite', 'glb', dataBytes(await generatedData('suite-data.js', 'SUITE_MODEL_URL'), 'model/gltf-binary'), 'suite');
 const people = await generatedData('people-data.js', 'PEOPLE_ASSETS');
 for (const person of people) person.url = await emitAsset(`person-${person.id}`, 'glb', dataBytes(person.url, 'model/gltf-binary'), 'textured-person');
@@ -78,12 +83,12 @@ const titlePeople = await Promise.all(TITLE_PEOPLE.map(async (m) => ({ ...m, url
 const titleFonts = Object.fromEntries(await Promise.all(Object.entries(TITLE_FONTS).map(async ([k, u]) => [k, await emitAsset(`title-${k}`, 'woff2', await readFile(u.replace(/^\.\//, '')), 'title-font')])));
 const replacements = new Map([
   ['people-data.js', `export const PEOPLE_ASSETS = ${JSON.stringify(people)};`],
-  ['pbr-data.js', `export const SURFACE_ASSETS = ${JSON.stringify(surfaces)};`],
+  ['pbr-data.js', `export const SURFACE_ASSETS = ${JSON.stringify(surfaces)};\nexport const SURFACE_PACKS = ${JSON.stringify(surfacePacks)};`],
   ['suite-data.js', `export const SUITE_MODEL_URL = ${JSON.stringify(suiteURL)};`],
   ['residential-data.js', `export const RESIDENTIAL_ASSETS = ${JSON.stringify(residences)};`],
   ['model-data.js', `export const FPS_MODEL_ASSETS = ${JSON.stringify(fpsAssets)};`],
   ['fallback-data.js', `export const TITLE_FALLBACK = ${JSON.stringify(titleFallback)};`],
-  ['prop-data.js', `export const PROP_ASSETS = ${JSON.stringify(props.assets)};\nexport const PROP_PACK = ${JSON.stringify({ url: propPackURL })};`],
+  ['prop-data.js', `export const PROP_ASSETS = ${JSON.stringify(props.assets)};\nexport const PROP_PACK = ${JSON.stringify({ url: propPackURL, bytes: props.bytes.length, phone: propsPhone })};`],
   ['sky-data.js', `export const SKY_ASSETS = ${JSON.stringify(skyAssets)};`],
   ['title-data.js', `export const TITLE_TOWERS = ${JSON.stringify(TITLE_TOWERS)};\nexport const TITLE_ZOMBIE_TEX = ${JSON.stringify(titleZombies)};\nexport const TITLE_PEOPLE = ${JSON.stringify(titlePeople)};\n`
     + `export const TITLE_FONTS = ${JSON.stringify(titleFonts)};\nexport const TITLE_FONT_FAMILIES = ${JSON.stringify(TITLE_FONT_FAMILIES)};`],
@@ -119,6 +124,10 @@ const prefetch=(()=>{
   for(const entry of ['src/runtime.js','src/jimao/run.js']){const k=keyOf(entry);if(!k)throw new Error(`预下载：找不到 ${entry} 的块`);for(const x of closure(k))if(!home.has(x))want.add(x);}
   return [...want].map((k)=>`./${path.relative(output,path.resolve(root,k)).split(path.sep).join('/')}`);
 })();
+// 进游戏前并行下载的清单（src/title/download.js）：脚本 + 各内存档位要的数据包
+const gameFiles = { scripts: prefetch.map((u) => [u, files.find((f) => `./${f.path}` === u).bytes]), packs: {
+  compact: [[surfacePacks.color256.url, surfacePacks.color256.bytes], [propsPhone.url, propsPhone.bytes]],
+  standard: [[surfacePacks.all512.url, surfacePacks.all512.bytes], [propPackURL, props.bytes.length]], rich: [[propPackURL, props.bytes.length]], full: [[propPackURL, props.bytes.length]] } };
 const credits = await readFile('assets/models/fps/CREDITS.txt','utf8');
 const escaped = credits.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const creditsPage='<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>围城 · 素材署名</title><style>body{max-width:760px;margin:40px auto;padding:0 22px;background:#101d28;color:#e2eaf0;font:15px/1.8 system-ui}pre{white-space:pre-wrap}a{color:#edc188}</style><h1>围城 · 素材署名</h1><p><a href="./">返回主菜单</a></p><pre>'+escaped+'</pre><p>园区地面、墙面、外立面的 PBR 贴图来自 Poly Haven 和 ambientCG（均为 CC0），逐项出处见仓库的 assets/textures/manifest.json 和 assets/textures/scans/manifest.json；家具、绿植、摆件等小模型来自 Poly Haven（CC0），逐项出处见 assets/models/props/manifest.json。「HDR 光影」用的天空图也来自 Poly Haven（Kloofendal 48d Partly Cloudy，Greg Zaal、Jarod Guest，CC0），出处见 assets/sky/manifest.json。贴图行人来自 Microsoft Rocketbox（MIT）。用户提供的套房模型由用户授权在本项目使用，不属于 CC0。首页 Logo 和菜单的字体是马善政毛笔楷书（Ma Shan Zheng）和 Oswald，游戏界面的数字和字母是 Barlow Condensed，均为 SIL OFL 1.1，许可见 assets/fonts/。</p></html>';
@@ -144,7 +153,7 @@ const shell = (await readFile('src/shell.html', 'utf8'))
   .replace(/<link[^>]*https:\/\/fonts\.[^>]+>\s*/g, '')
   .replace(/<script type="importmap">[\s\S]*?<\/script>/, '');
 if (!shell.includes('<!--APP-->')) throw new Error('src/shell.html 缺少 <!--APP--> 占位');
-const body = shell.replace('<!--APP-->', () => `<!-- Three.js license\n${license}\n-->\n<!-- Microsoft Rocketbox avatar license\n${peopleLicense}\n-->\n<script type="application/json" id="prefetch">${JSON.stringify(prefetch)}</script>\n<script type="module" src="${script}"></script>`);
+const body = shell.replace('<!--APP-->', () => `<!-- Three.js license\n${license}\n-->\n<!-- Microsoft Rocketbox avatar license\n${peopleLicense}\n-->\n<script type="application/json" id="prefetch">${JSON.stringify(prefetch)}</script>\n<script type="application/json" id="game-files">${JSON.stringify(gameFiles)}</script>\n<script type="module" src="${script}"></script>`);
 // 添加到主屏幕：iOS 独立应用 + 透明状态栏全屏打开；安卓用 manifest（display: fullscreen）和图标
 for (const name of ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) {
   await mkdir(path.join(output, 'icons'), { recursive: true });
@@ -160,6 +169,10 @@ const html = '<!doctype html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8
   '</head>\n<body>\n' + body + '\n</body>\n</html>\n';
 await writeFile(path.join(output, 'index.html'), html);
 files.push({ path: 'index.html', bytes: Buffer.byteLength(html), sha256: sha256(html), kind: 'document' });
+// 没有这一页的话，Pages 对不存在的地址回首页（200）：旧页面来要已经换掉的脚本会拿到一份 HTML，还会被按 /assets/* 永久缓存
+const missing = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>围城</title><body style="margin:20vh auto;max-width:20em;padding:0 20px;background:#070809;color:#ece8df;font:16px/1.8 system-ui"><p>这一页不在了。<a style="color:#edc188" href="/">回到首页</a></p></body></html>\n';
+await writeFile(path.join(output, '404.html'), missing);
+files.push({ path: '404.html', bytes: Buffer.byteLength(missing), sha256: sha256(missing), kind: 'document' });
 await writeFile(path.join(output, 'asset-manifest.json'), JSON.stringify({ version: 1, files }, null, 2) + '\n');
 console.log(`预下载（菜单出来以后）：${prefetch.length} 个脚本块，${(prefetch.reduce((s,u)=>s+(files.find((f)=>`./${f.path}`===u)?.bytes||0),0)/1024/1024).toFixed(2)} MiB`);
 console.log(`dist/netlify: ${files.length + 1} files · ${(files.reduce((sum, file) => sum + file.bytes, 0) / 1024 / 1024).toFixed(2)} MiB · lazy launcher ${script}`);

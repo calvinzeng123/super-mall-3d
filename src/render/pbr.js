@@ -1,17 +1,53 @@
 import * as THREE from 'three';
 import { MEM, capImage } from './device.js';
-import { SURFACE_ASSETS } from './pbr-data.js';
+import { SURFACE_ASSETS, SURFACE_PACKS } from './pbr-data.js';
+import { fetchBinary } from './fetch-binary.js';
 
-/** 图片已随构建嵌入。按内存档位（device.js 的 MEM）缩小：省内存档只留 256² 的颜色贴图（不要法线、粗糙度），
- * 标准档 512²，手机的高清档颜色贴图 1024²，电脑原样。材质跨所有楼层共享。 */
-export async function loadSurfaceTextures(anisotropy = 4) {
+/** 一张 JPEG 的字节（或 data: 地址）→ 图片。不用 img.decode()：iOS 上内存紧的时候它会一直不返回；也设个期限，坏图不拖住整个加载 */
+function readImage(source, seconds = 15) {
+  return new Promise((resolve, reject) => {
+    const inline = typeof source === 'string', url = inline ? source : URL.createObjectURL(new Blob([source], { type: 'image/jpeg' }));
+    const img = new Image(); let left = seconds;
+    const end = (fn, value) => { clearInterval(timer); img.onload = img.onerror = null; if (!inline) URL.revokeObjectURL(url); fn(value); };
+    const timer = setInterval(() => { if (--left <= 0) end(reject, new Error('图片解码超时')); }, 1000);
+    img.onload = () => end(resolve, img); img.onerror = () => end(reject, new Error('图片解码失败'));
+    img.src = url;
+  });
+}
+
+/** 贴图实在下不来时的替身：一小块平均色（法线、粗糙度给中性值），照样能进游戏 */
+function plainImage(purpose, mean) {
+  const c = document.createElement('canvas'); c.width = c.height = 4;
+  const g = c.getContext('2d'), v = purpose === 'normal' ? [128, 128, 255] : purpose === 'roughness' ? [200, 200, 200] : mean || [200, 198, 194];
+  g.fillStyle = `rgb(${v.join(',')})`; g.fillRect(0, 0, 4, 4);
+  return c;
+}
+
+/** 这个内存档位用哪个手机小包（scripts/mobile/pack.py 打的，线上构建才有）；高清档、电脑、单文件版没有，一张张读原图 */
+export const surfacePackFor = (mem, packs = SURFACE_PACKS) => (!packs ? null
+  : mem.pbrMaps === 'color' && mem.pbrColorSize <= 256 ? packs.color256 : Math.max(mem.pbrColorSize, mem.pbrSize) <= 512 ? packs.all512 : null) || null;
+
+/** 面层贴图。按内存档位（device.js 的 MEM）：省内存档只留 256² 的颜色贴图（不要法线、粗糙度），
+ * 标准档 512²，手机的高清档颜色贴图 1024²，电脑原样。材质跨所有楼层共享。
+ * 手机的省内存 / 标准档只下一个缩好的小包（0.3 / 3 MB，以前是几十张原图、最多 12 MB）；
+ * 下载卡住会掐掉重来（fetch-binary.js），还是下不来就用平均色顶上——以前一张图卡住，整个加载就永远停在这一步。 */
+export async function loadSurfaceTextures(anisotropy = 4, { onBytes = () => {} } = {}) {
+  const pack = surfacePackFor(MEM); let packed = null, missing = 0;
+  if (pack) {
+    try { packed = await fetchBinary(pack.url, { label: '地面和墙面贴图', onBytes: (n) => onBytes(n, pack.bytes) }); }
+    catch (error) { console.warn('贴图包没有下载成功，先用纯色。', error); }
+  }
+  const read = async (asset, purpose, url) => {
+    try {
+      if (pack) { const at = pack.index[`${asset.id}/${purpose}`]; if (!packed || !at) throw new Error('贴图包里没有'); return await readImage(packed.slice(at[0], at[0] + at[1])); }
+      return await readImage(url.startsWith('data:') ? url : await fetchBinary(url, { label: '地面和墙面贴图' }));
+    } catch (error) { if (!missing++) console.warn(`贴图没有读出来，用纯色代替：${asset.id}/${purpose}`, error); return plainImage(purpose, asset.mean); }
+  };
   const entries = await Promise.all(SURFACE_ASSETS.map(async (asset) => {
     const maps = {};
     await Promise.all(Object.entries(asset.maps).map(async ([purpose, url]) => {
       if (MEM.pbrMaps === 'color' && purpose !== 'color') return;
-      const img = new Image();
-      img.src = url;
-      await img.decode();
+      const img = await read(asset, purpose, url);
       const source = capImage(img, purpose === 'color' ? MEM.pbrColorSize : MEM.pbrSize);
       const t = new THREE.Texture(source);
       t.name = `${asset.id}/${purpose}`;

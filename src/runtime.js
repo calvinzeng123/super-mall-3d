@@ -1,16 +1,13 @@
 import { buildPlayableLayout, markSiegeRoofs } from './layout/playable.js';
 import { createApp } from './render/app.js';
-import { configureMemory, markBootStart, armBootGuard, BOOT } from './render/device.js';
+import { configureMemory, markBootStart, armBootGuard, savedGameTier, BOOT } from './render/device.js';
 import { QUALITY_STORAGE_KEY } from './render/quality.js';
 import { returnToTitle } from './title/route.js';
 
 /** 这个模式上次存的画质档位：漫游 / 小游戏读我们自己的设置，零点突围读原游戏的设置（低 / 中 / 高 / 极致）。没存过是 'auto' */
 export function savedTier(mode,storage=globalThis.localStorage){
   try{
-    if(mode==='jimao'){
-      const q=JSON.parse(storage?.getItem('saltline.settings.v1')||'{}').quality;
-      return {low:'low',medium:'balanced',high:'high',ultra:'ultra'}[q]||'auto';
-    }
+    if(mode==='jimao')return savedGameTier(storage);
     const p=JSON.parse(storage?.getItem(QUALITY_STORAGE_KEY)||'null')?.preset;
     return ['low','balanced','high','ultra'].includes(p)?p:'auto';
   }catch{return 'auto';}
@@ -43,6 +40,8 @@ export async function startRuntime(mode,onProgress=()=>{}) {
   bootGuard=armBootGuard(mode);
   const tier=savedTier(mode);
   window.__memory={profile:configureMemory(tier),tier,boot};
+  // 关卡代码和园区一起下，别等园区搭完才开始（先接住错误，真正用的时候 await 再报）
+  const gameCode=mode==='jimao'?import('./jimao/run.js'):null;gameCode?.catch(()=>{});
   const layout=buildPlayableLayout({mode:mode==='jimao'?'arcade':mode});
   if(mode==='jimao')markSiegeRoofs(layout); // layout.game='jimao'，撤离那两栋楼的屋面不放机房（见 markSiegeRoofs）
   const app=await createApp(layout,document.getElementById('stage'),{
@@ -50,7 +49,7 @@ export async function startRuntime(mode,onProgress=()=>{}) {
   });
   window.__mall=app;
   if(mode==='jimao'){
-    const {createJimaoGame}=await import('./jimao/run.js');
+    const {createJimaoGame}=await gameCode;
     window.__jimao=await createJimaoGame(app,{onProgress:(label,p)=>onProgress(label,.76+p*.24)});
     // 第一帧（头一回把看得见的模型传上显卡）在加载画面后面画完再揭开：不然揭开以后画面先定住好几秒
     app.hold=false;await afterFrames(2);

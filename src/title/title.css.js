@@ -15,6 +15,7 @@ export const TITLE_CSS = `
   background: #000; transition: opacity 0.6s ease; }
 .wc-pre.done { opacity: 0; pointer-events: none; }
 .wc-pre-t { margin-bottom: 12px; font-size: 12px; letter-spacing: 0.3em; color: rgba(236,232,223,0.58); }
+.wc-pre-btn { align-self: flex-start; margin: 0 0 14px; min-height: 44px; padding: 9px 18px; border: 1px solid rgba(236,232,223,0.4); border-radius: 4px; background: rgba(216,38,28,0.16); color: #ece8df; font: 14px/1.5 inherit; font-family: inherit; text-align: left; pointer-events: auto; cursor: pointer; }
 .wc-pre-bar { position: relative; height: 1px; background: rgba(255,255,255,0.1); overflow: hidden; }
 .wc-pre-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: var(--p, 0%); background: #d8261c; box-shadow: 0 0 8px #d8261c; transition: width 0.3s ease; }
 .wc-title { --wc-red: #d8261c; --wc-redhot: #ff3b2a; --wc-ink: #ece8df; --wc-dim: rgba(236,232,223,0.62); --wc-logo: 0; --wc-menu: 0;

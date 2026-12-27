@@ -1,6 +1,6 @@
 // 首页启动路由：开场播哪一版、深链（邀请链接直进联机 / 其它参数只预选菜单项）、从游戏返回时擦参数、各入口带进游戏的参数、
 // 联机服务器探测。纯数据 + 纯函数（探测注入 fetch），不碰 DOM，node 里能测。
-import { COOP_SERVER } from '../jimao/coop/net.js';
+import { COOP_SERVER, serverUrls } from '../jimao/coop/net.js';
 import { GAMES } from '../arcade/registry.js';
 import { gameStars, MAX_STARS } from '../arcade/progress.js';
 
@@ -152,4 +152,9 @@ export async function probeServer(url = COOP_SERVER.url, timeoutMs = 4000, fetch
     const req = Promise.resolve().then(() => fetchImpl(target, { signal: ctl?.signal, cache: 'no-store', mode: 'no-cors' })).then((res) => !!res && (res.ok || res.type === 'opaque'), () => false);
     return await Promise.race([req, timeout]);
   } finally { clearTimeout(timer); }
+}
+
+/** 首页「联机服务器 在线 / 离线」：正式站同域名、备用地址都探一下，有一个通就算在线 */
+export async function probeAnyServer(urls = serverUrls(), probe = probeServer) {
+  return (await Promise.all(urls.map((u) => probe(u)))).some(Boolean);
 }

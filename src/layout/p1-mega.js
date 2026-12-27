@@ -135,9 +135,9 @@ function noHoles(mp, depth = 0) {
 }
 const INFILL_BOX = (() => { const pts = [...INFILL.A, ...INFILL.B]; return [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))]; })();
 const bboxHit = (p, [x0, z0, x1, z1]) => p.some(([x, z]) => x >= x0 && x <= x1 && z >= z0 && z <= z1) || (Math.min(...p.map((q) => q[0])) < x1 && Math.max(...p.map((q) => q[0])) > x0 && Math.min(...p.map((q) => q[1])) < z1 && Math.max(...p.map((q) => q[1])) > z0);
-const inside = ([x, z], P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
+const inside = (q, P) => { const x = q[0], z = q[1]; let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const xi = P[i][0], zi = P[i][1], xj = P[j][0], zj = P[j][1]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
 /** 多边形的包围盒 [x0, x1, z0, z1] */
-const bounds = (P) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (const [x, z] of P) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } return [x0, x1, z0, z1]; };
+const bounds = (P) => { let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let i = 0; i < P.length; i++) { const x = P[i][0], z = P[i][1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; } return [x0, x1, z0, z1]; };
 // 两块多边形压没压上：包围盒完全分开的（绝大多数）先排除，不进裁剪库——结果一样，裁剪一次要几十微秒，布局里要问几十万次
 const hit = (a, b) => {
   const A = bounds(a), B = bounds(b);

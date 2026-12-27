@@ -17,7 +17,7 @@
 //   extend(name, { write, read })（往快照里加字段：直升机第二挺机枪、第三个人在机上……）、events 'coop:*'。
 import * as THREE from 'three';
 import { NET, EVT, ROLES, CHARS, PART_CODES, WEAPON_CODES, encodeZombie, encodeChar, encodeInput, decodeInput, encodeEvent, decodeEvent, validThrow, createDeltaWriter, createMirror, createInterp, createNetClock, validateHits, seededRng, qp, dp } from './sync.js';
-import { createRoomClient, serverUrl, randomCode, randomId, normCode } from './net.js';
+import { createRoomClient, serverUrls, randomCode, randomId, normCode } from './net.js';
 import { createLobby, LOBBY_CSS } from './lobby.js';
 import { SIEGE } from '../siege.js';
 import { clean } from '../../../cloud/rooms/room-core.js';
@@ -516,17 +516,17 @@ export function createCoop(G, { squad, zombies, siege, director, ui = null, para
   function restoreExtract() { const L = G.level; if (L?.onExtract?.coop) L.onExtract = L.onExtract.base || null; }
 
   // ---- 网络 ----
-  function connect(want, code, name, auto = false) {
+  function connect(want, code, name, auto = false, line = 0) {
     leave(true);
     clearTimeout(C.rejoinT); if (!auto) C.rejoin = 0; // 自己点的加入 / 建房：重连次数重新算
     C.code = code; C.name = name;
-    const url = serverUrl({ params, storage });
+    const urls = serverUrls({ params, storage }), url = urls[line] || null;
     // 这一页自己的随机 id（只记在内存里）：断线后自动重连时服务器靠它认出「还是这一页」，把半挂着的老连接请走、不多占座位。
     // 不存到本机：同一个浏览器开两个标签页各算各的（自己开两个窗口试联机很常见，存本机的话第二个窗口会把第一个顶掉）
     const id = (C.id ||= randomId() + Date.now().toString(36).slice(-4));
     const room = createRoomClient({ url, code, name, id, want, WS });
     C.room = room; lobby?.status('connecting');
-    room.on('fail', ({ why }) => { if (C.room !== room) return; C.room = null; if (auto) G.hud?.message?.('连不回房间：接着一个人打（队友由电脑接手）', 3.5); if (why === 'taken') C.taken.add(code); lobby?.status(why === 'offline' ? (url ? 'offline' : 'noserver') : why); emit('fail', { why }); });
+    room.on('fail', ({ why }) => { if (C.room !== room) return; C.room = null; if (why === 'offline' && line + 1 < urls.length) { connect(want, code, name, auto, line + 1); return; } if (auto) G.hud?.message?.('连不回房间：接着一个人打（队友由电脑接手）', 3.5); if (why === 'taken') C.taken.add(code); lobby?.status(why === 'offline' ? (url ? 'offline' : 'noserver') : why); emit('fail', { why }); });
     room.on('rtt', () => { if (C.room === room && lobby?.isOpen) lobby.render(); });
     room.on('welcome', (w) => {
       if (C.room !== room) return;

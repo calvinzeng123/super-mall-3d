@@ -574,7 +574,10 @@ body.quality-low #app .panel { -webkit-backdrop-filter: blur(1.5px) saturate(.8)
     if (ui && document.body.dataset.mode === 'jimao') ui.style.display = 'none';
   };
   setTimeout(function () {
-    if (!window.__mallBooted) window.__mallFail('3D 引擎没有加载出来', '请用支持 WebGL 的浏览器打开完整的 mall.html 文件，或通过项目本地服务器访问开发版。');
+    if (window.__mallBooted) return;
+    window.__mallFail('还在加载，网络有点慢', '可以再等一会儿，下好了会自动进去；一直不动的话点下面刷新。', { reload: true });
+    // 只是慢：主脚本跑起来以后自己收掉这条提示
+    var t = setInterval(function () { if (window.__mallBooted) { clearInterval(t); document.getElementById('fatal').hidden = true; } }, 300);
   }, 25000);
 </script>
 <script type="module" src="./src/main.js"></script>

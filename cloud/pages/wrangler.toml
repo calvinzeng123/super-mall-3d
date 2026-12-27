@@ -1,0 +1,12 @@
+# 正式站的 Pages 配置：把房间服务器绑到网站上（见 _worker.js）。部署前 scripts/prepare-cloudflare.mjs 会把它和网站放到一起。
+name = "yunlan-mall"
+pages_build_output_dir = "./site"
+compatibility_date = "2026-11-23"
+
+[[services]]
+binding = "ROOMS"
+service = "yunlan-mall-rooms"
+
+[[env.preview.services]]
+binding = "ROOMS"
+service = "yunlan-mall-rooms"

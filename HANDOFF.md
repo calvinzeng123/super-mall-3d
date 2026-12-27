@@ -4,6 +4,16 @@
 >
 > 最后更新：2026-12-25。**线上 Cloudflare Pages：https://yunlan-mall.pages.dev**（项目 `yunlan-mall`，提交 `a0efc9b`，入口 `assets/main.ZVVMTMA3.js`，设置里的版本号 `2026-12-25 07:49 a0efc9b`，部署 ID `8e463b8b`；线上 178 个文件的 SHA-256 和本地构建全部一致）。这一版是第十二轮界面 + 进场优化 + 手机摇杆修复，见下面各节。**联机服务器：`wss://yunlan-mall-rooms.45q6mmm655.workers.dev`**（`cloud/rooms/`，还是第九轮部署的版本 `4f4445cb`；从上一版 `8e36be6` 到这一版，`cloud/` 和 `src/jimao/coop/` 都没改，所以没重新部署。以后改了联机消息，**网站和房间服务器必须一起部署**）。全量 `npm test` 1323/1323。上一版线上是第十一轮（`8e36be6`，`main.VO52W4PM.js`，部署 ID `ed11de37`），要退回可在 Cloudflare 后台回滚到它。
 
+### 修复 · 朋友用 iPhone 进不了联机、一直停在「加载石材、木纹……」；加载提速（2026-12-27）
+- **卡死的原因（已复现）**：加载石材那一步等所有贴图都到，没有超时、没有重试；有一张卡住不来，就永远停在那。另外手机（省内存档）只用 256 像素的图，却把 26 张原图（5.8 MB）全下一遍。
+- **下载**（`render/fetch-binary.js`）：连着 12 秒（按主线程空闲的秒数算）一个字节没来就掐掉重来，最多三次；贴图还是不来用平均色顶上，照样能进。图片不再用 `img.decode()`。
+- **手机小包**（`scripts/mobile/pack.py` → `assets/mobile/`）：省内存档的贴图 0.31 MB、小模型 1.37 MB（gzip，浏览器解不开就用原包），标准档贴图 2.99 MB。**改了 `assets/textures` 或 `assets/models/props` 要重跑**，测试会核对有没有过期。
+- **并行下载**（`title/download.js`）：选了模式 / 点开邀请链接，脚本和数据包一起下，显示下了多少 MB。Safari 不认 `rel=prefetch`，改成菜单出来以后直接下。半分钟没动静给「重新加载」按钮；邀请链接出错可以「重试进入房间」，不丢房间码。开场资源卡住 25 秒就跳过、直接出菜单。
+- **联机走同一个域名**（`cloud/pages/`）：`wss://yunlan-mall.pages.dev/mp/room/<码>` 由网站上的一小段函数转给房间服务器（服务绑定 `ROOMS`），连不上再试原来的 `*.workers.dev`（那个域名不少网络连不上）。只有 `/mp/*` 走函数。Pages 令牌就能部署这部分，房间服务器本身没改。
+- **布局快了四成多**（`layout/geom.js`、`p1-mega.js`）：6.1 → 3.4 秒（Node 里），三种布局的哈希和改之前一样。
+- **404.html**：以前不存在的 `/assets/*` 会回首页内容，还会被永久缓存。
+- **量到的**（iPhone 13 模拟、软件渲染，邀请链接到联机大厅）：下载 12.4 → 3.3 MB；3 Mbps 网速 62 → 39 秒（布局提速之前量的）；不限速 29 → 26 秒。真机没测。
+
 ### 第十二轮 · 界面四个区改样子、设置页加「界面」（2026-12-25，已上线 `a0efc9b`）
 11-30 铺的地基（见下面「第十二轮 · 界面往 3A 靠」）这次用上了，四个 `src/jimao/ui/*.css.js` 不再是空的：
 
@@ -243,8 +253,8 @@ node perf/game-entry.cjs --entry=siege --play=10 --out=/tmp/entry
 - （作废，别再照做：Network secret 会让上传失败，原因见下面）当时的做法：用户自己在**环境设置**里加：会话标题栏的云端环境菜单 → Edit → Network secrets，主机 `api.cloudflare.com`、头 `Authorization`、值是 `Bearer <令牌>`。**新开的会话才会带上。**
 - **现在的部署步骤（2026-12-25 按这个走通）**：环境变量里已有 `CLOUDFLARE_API_TOKEN`，账号 ID 见下面，不用再问用户。
   1. 验证令牌：`curl -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify`，应返回 `active`。
-  2. 在要发布的提交上：`npm ci`（云端加 `--registry=https://registry.npmjs.org --replace-registry-host=always`）→ `npm run build:netlify` → `node scripts/prepare-cloudflare.mjs` → `npm test`（云端约 13 分钟）。
-  3. 把 `dist/netlify` 拷到仓库外，在那个目录运行：`CLOUDFLARE_ACCOUNT_ID=9ddda46aa014ee9b580fc109f5713509 WRANGLER_SEND_METRICS=false npx wrangler pages deploy <拷出来的目录> --project-name yunlan-mall --branch main --commit-hash <完整提交号> --commit-message "<说明>"`。
+  2. 在要发布的提交上：`npm ci`（云端加 `--registry=https://registry.npmjs.org --replace-registry-host=always`）→ `npm run build:netlify` → `node scripts/prepare-cloudflare.mjs <仓库外的空目录>` → `npm test`（云端约 13 分钟）。首页文字改过时构建要重做字体，先 `pip install fonttools brotli`。
+  3. 上一步已经在那个目录摆好 `wrangler.toml` 和 `site/`。在那个目录运行：`CLOUDFLARE_ACCOUNT_ID=9ddda46aa014ee9b580fc109f5713509 WRANGLER_SEND_METRICS=false npx wrangler@4.166.0 pages deploy --project-name yunlan-mall --branch main --commit-hash <完整提交号> --commit-message "<说明>"`。**别直接指定 `dist/netlify` 部署**：漏了 `wrangler.toml` 里的服务绑定，同域名联机就断了。部署后 `https://yunlan-mall.pages.dev/mp/health` 应返回 `ok`。
   4. 核对线上：首页引用的 `main.*.js` 和本地一致，按 `asset-manifest.json` 逐个比 SHA-256，浏览器打开能到主菜单、版本号对得上。然后更新本文件开头。
   - 令牌只有 Pages 权限，房间服务器（Worker）不能用它部署。
 - 线上包 180 个文件（2026-12-25，含 `_headers`，约 70 MB），最大的 10.3 MB，没超 Pages 单文件 25 MB 的上限。

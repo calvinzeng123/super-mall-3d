@@ -1,5 +1,6 @@
 // 丧尸围城联机：连房间服务器（cloud/rooms/，Cloudflare Worker + Durable Object）的那一层。只管连、收、发、统计流量。
-// 服务器地址：网址 ?mp=<ws(s):// 或 http(s):// 地址> > 本机存的（localStorage jimao-mp-server）> 本机开发（localhost / 127.0.0.1 时连 wrangler dev 的 8787）> COOP_SERVER.url。
+// 服务器地址：网址 ?mp=<ws(s):// 或 http(s):// 地址> > 本机存的（localStorage jimao-mp-server）> 本机开发（localhost / 127.0.0.1 时连 wrangler dev 的 8787）
+// > 正式站走同一个域名 wss://<网站>/mp（cloud/pages/_worker.js 转给房间服务器：*.workers.dev 不少网络连不上）> COOP_SERVER.url（备用）。
 // ?mp=1（封面「联机（三人）」入口、邀请链接都带）只是「进来就打开大厅」，不是地址：照下面的顺序往下找。
 // 正式服务器已经部署（见 cloud/rooms/README.md）；连不上时大厅里显示「联机服务器还没上线（连不上）」。
 
@@ -12,6 +13,14 @@ export const COOP_SERVER = Object.freeze({
   dead: 16000, // 这么久（毫秒）一个字都没收到（心跳的回音也没有）：连接其实已经断了（断网但浏览器还没发现），当它断了
 });
 
+/** 正式站和它的预览分支：房间服务器挂在同一个域名的 /mp 下 */
+const siteUrl = (loc) => (loc && /^([a-z0-9-]+\.)?yunlan-mall\.pages\.dev$/i.test(loc.hostname || '') ? `wss://${loc.hostname}/mp` : null);
+/** 依次试哪几个地址（第一个连不上换下一个）：指定了服务器的只有那一个；正式站先走同域名，再走 workers.dev */
+export function serverUrls(opts = {}) {
+  const first = serverUrl(opts), loc = opts.loc === undefined ? globalThis.location : opts.loc;
+  return first && first === siteUrl(loc) && COOP_SERVER.url ? [first, COOP_SERVER.url] : first ? [first] : [];
+}
+
 /** 用哪个服务器：返回 ws(s):// 开头的地址，没有就是 null（还没上线） */
 export function serverUrl({ params = {}, loc = globalThis.location, storage = null } = {}) {
   const fix = (u) => { u = String(u || '').trim().replace(/\/+$/, ''); if (!u) return null; if (/^https?:\/\//i.test(u)) u = u.replace(/^http/i, 'ws'); return /^wss?:\/\/[^/\s]/i.test(u) ? u : null; };
@@ -20,7 +29,7 @@ export function serverUrl({ params = {}, loc = globalThis.location, storage = nu
   if (over) return over;
   try { const s = storage?.getItem?.('jimao-mp-server'); if (s) return fix(s); } catch { /* 读不了就算了 */ }
   if (loc && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(loc.hostname)) return COOP_SERVER.dev;
-  return fix(COOP_SERVER.url);
+  return siteUrl(loc) || fix(COOP_SERVER.url);
 }
 /**
  * 房间码：4 位数字（手机上弹数字键盘，念给朋友也好记）。一万个码：撞上有人的房间时服务器回 taken，大厅换一个再建（avoid：最近撞过的不再抽）；

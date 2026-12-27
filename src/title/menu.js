@@ -147,6 +147,7 @@ export function mountMenu(root, opts = {}) {
   win.addEventListener('keydown', onKey);
 
   // 鼠标 / 触屏
+  let stalledEl = null;
   const ok = () => shown && !locked;
   top.forEach((it, i) => {
     it.addEventListener('mouseenter', () => { if (!ok() || (level !== 'top' && i === idx)) return; idx = i; level = 'top'; render(); });
@@ -187,6 +188,13 @@ export function mountMenu(root, opts = {}) {
       loadT.textContent = label || '';
       load.classList.toggle('ind', p == null);
       if (p != null) barI.style.setProperty('--p', `${Math.round(Math.max(0, Math.min(1, p)) * 100)}%`);
+    },
+    /** 半分钟没动静：进度那一行下面给个能点的提示；text 为 null 收起 */
+    setStalled(text, onRetry) {
+      stalledEl?.remove(); stalledEl = null;
+      if (!text) return;
+      stalledEl = doc.createElement('button'); stalledEl.type = 'button'; stalledEl.className = 'wc-pre-btn'; stalledEl.textContent = text;
+      stalledEl.addEventListener('click', onRetry); load.append(stalledEl);
     },
     hideLoading() { load.classList.remove('on'); },
     /** 出错：一行红字，解锁菜单（可以再选） */

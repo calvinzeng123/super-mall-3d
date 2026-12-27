@@ -132,7 +132,8 @@ export async function createApp(layout, canvas, { onProgress = () => {}, game = 
   controls.screenSpacePanning = true;
 
   onProgress('加载石材、木纹与街区铺装', 0);
-  const surfaces = await loadSurfaceTextures(anisotropyFor(initialQuality.textures));
+  const surfaces = await loadSurfaceTextures(anisotropyFor(initialQuality.textures), {
+    onBytes: (n, all) => onProgress(`下载地面和墙面贴图 ${Math.min(100, Math.round(n / all * 100))}%`, 0) });
   // game：零点突围、丧尸围城（漫游、小游戏、FPS 不是）——墙、地面、车、柱子换游戏版的面层（见 MaterialLib）
   const mats = new MaterialLib(surfaces, { depthCues: !fps, game: game === 'jimao' });
   const env = new Environment(renderer, scene, camera, mats, initialQuality, { warmRoom: !fps });
@@ -144,7 +145,7 @@ export async function createApp(layout, canvas, { onProgress = () => {}, game = 
     onChange: () => { renderer.shadowMap.needsUpdate = true; } });
   if (props) {
     onProgress('加载家具、绿植与摆件模型', 0.01);
-    try { await props.warm(); } catch (error) { console.warn('贴图模型包没有加载成功，改用程序化家具。', error); props = null; }
+    try { await props.warm((n, all) => onProgress(`下载家具与绿植模型 ${Math.min(100, Math.round(n / all * 100))}%`, 0.01)); } catch (error) { console.warn('贴图模型包没有加载成功，改用程序化家具。', error); props = null; }
   }
   usePropLibrary(props);
 

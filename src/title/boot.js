@@ -8,13 +8,14 @@
 // 场景、Logo、进游戏、联机探测都能注入，node 里用假 DOM 测（tests/title-boot.test.js）。
 import { mountMenu } from './menu.js';
 import { prepareLogo as drawBrushLogo } from './logo.js';
-import { introVersion, deepLink, entrySearch, returnCleanup, markIntroSeen, readIntroPref, writeIntroPref, arcadeStars, probeServer, RETURNING_KEY } from './route.js';
+import { introVersion, deepLink, entrySearch, returnCleanup, markIntroSeen, readIntroPref, writeIntroPref, arcadeStars, probeAnyServer, RETURNING_KEY } from './route.js';
 import { readCoverTier, writeCoverTier } from './tiers.js';
 import { injectTitleCss } from './title.css.js';
 import { TITLE_FONTS, TITLE_FONT_FAMILIES } from './title-data.js';
 import { TITLE_FALLBACK } from './fallback-data.js';
 import { loadProgress } from '../arcade/progress.js';
 import { runBadge } from '../jimao/perks.js';
+import { downloadGame, gameFiles, watchStall } from './download.js';
 
 /** 进度条上轮换的文案 */
 export const PRELOAD_LINES = Object.freeze(['正在封锁云澜……', '尸群正在逼近商场……', '重机枪就位，弹链上膛……', '直升机正在预热旋翼……']);
@@ -31,7 +32,7 @@ const tryDo = (fn) => { try { return fn(); } catch { return undefined; } };
  */
 export async function bootTitle({
   canvas, root, storage = null, session = null, search = '', startRuntime,
-  createTitleScene, prepareLogo = null, probe = probeServer, base = './',
+  createTitleScene, prepareLogo = null, probe = probeAnyServer, base = './',
   win = globalThis.window, doc = root?.ownerDocument || globalThis.document,
   reducedMotion = tryDo(() => win.matchMedia('(prefers-reduced-motion: reduce)').matches) || false,
   fallback = TITLE_FALLBACK, prefetch = true,
@@ -51,19 +52,39 @@ export async function bootTitle({
   const setSearch = (s) => tryDo(() => win.history.replaceState(win.history.state, '', `${win.location.pathname}${s}${win.location.hash || ''}`));
   const curSearch = () => tryDo(() => win.location.search) ?? search;
 
+  /**
+   * 先把游戏脚本和贴图包并行下好（占进度的前 35%），再进游戏。脚本下不来会抛错；数据包没下完不等，搭场景的时候接着下。
+   * show(文字, 0..1)；hint(true / false)：半分钟没动静了 / 又动了
+   */
+  async function loadRuntime(mode, show, hint) {
+    const watch = watchStall(hint), files = gameFiles(doc), share = files ? 0.35 : 0; let started = false;
+    try {
+      const all = downloadGame({ files, packs: mode === 'jimao', onProgress: (label, p) => { watch.beat(); if (!started) show(label, p * share); } });
+      await all.scripts; started = true;
+      return await startRuntime(mode, (label, p) => { watch.beat(); show(label, p == null ? null : share + p * (1 - share)); });
+    } finally { watch.stop(); }
+  }
+  const STALLED = '好像卡住了（多半是网络）。可以再等等，或者点这里重新加载';
+
   // ---- 邀请链接：不建场景，直接进联机大厅
   const link = deepLink(search);
   if (link.direct) {
     preT.textContent = '正在进入联机大厅……'; clearInterval(rotate);
     setSearch(entrySearch(search, { query: link.direct.query }));
+    const button = (text, fn) => { const b = el('button', 'wc-pre-btn', text); b.type = 'button'; b.addEventListener?.('click', fn); pre.insertBefore(b, preBar); return b; };
+    let stuck = null;
     try {
-      await startRuntime(link.direct.mode, (label, p) => { if (label) preT.textContent = label; if (p != null) setPre(p); });
+      await loadRuntime(link.direct.mode, (label, p) => { if (label) preT.textContent = label; if (p != null) setPre(p); }, (on) => {
+        if (!on) { stuck?.remove(); stuck = null; return; }
+        stuck = button(STALLED, () => win.location.reload());
+      });
       shell.remove();
     } catch (error) {
       console.error(error);
-      // 进不去：退回菜单那条路（刷新时去掉房间码，免得一直卡在同一个错误上）
-      preT.textContent = `加载未完成：${error?.message || error}。轻点屏幕回到主菜单。`;
-      pre.addEventListener?.('click', () => { setSearch(returnCleanup(search)); win.location.reload(); });
+      // 进不去：重试还是进这个房间；回主菜单时去掉房间码，免得一直卡在同一个错误上
+      preT.textContent = `加载未完成：${error?.message || error}`;
+      button('重试进入房间', () => win.location.reload());
+      button('回到主菜单', () => { setSearch(returnCleanup(search)); win.location.reload(); });
     }
     return { scene: null, menu: null, fallback: false, version: 'none' };
   }
@@ -86,7 +107,13 @@ export async function bootTitle({
   }).then((x) => { logoP = 1; report(); return x; });
   let scene = null, failed = false;
   try {
-    scene = await createTitleScene(canvas, { tier, base, onProgress: (label, p) => { sceneP = p; report(); } });
+    // 开场的模型、贴图有一个卡住不来，以前就永远停在进度条：25 秒没动静就不等了，直接用静态画面出菜单
+    let late = false, giveUp = null;
+    const watch = watchStall((on) => { if (on) giveUp(new Error('开场资源下载卡住了')); }, { seconds: 25 });
+    try {
+      scene = await Promise.race([new Promise((_, no) => { giveUp = no; }), createTitleScene(canvas, { tier, base, onProgress: (label, p) => { watch.beat(); if (!late) { sceneP = p; report(); } } })
+        .then((s) => { if (late) tryDo(() => s.dispose()); return s; })]);
+    } catch (e) { late = true; throw e; } finally { watch.stop(); }
   } catch (e) {
     console.warn('[首页] 开场场景建不起来，改用静态主视觉', e);
     failed = true;
@@ -147,7 +174,7 @@ export async function bootTitle({
     setSearch(entrySearch(curSearch(), entry));
     release();
     try {
-      await startRuntime(entry.mode, (label, p) => menu.setLoading(label, p));
+      await loadRuntime(entry.mode, (label, p) => menu.setLoading(label, p), (on) => menu.setStalled?.(on ? STALLED : null, () => win.location.reload()));
       menu.dispose(); disarmSkip(); win.removeEventListener('click', onClickCapture, true);
       shell.remove();
     } catch (error) {
@@ -177,6 +204,8 @@ export async function bootTitle({
     if (!prefetch || prefetched) return; prefetched = true;
     if (tryDo(() => win.navigator.connection?.saveData)) return;
     const list = tryDo(() => JSON.parse(doc.getElementById('prefetch')?.textContent || '[]')) || [];
+    // iPhone / iPad 的 Safari 不认 rel=prefetch（以前在苹果手机上等于没预下载）：直接下，数据包也一起先拿着
+    if (doc.createElement('link').relList?.supports?.('prefetch') === false) { downloadGame({ files: gameFiles(doc) }).scripts.catch(() => {}); return; }
     for (const href of list) { const l = doc.createElement('link'); l.rel = 'prefetch'; l.as = 'script'; l.href = href; doc.head.append(l); }
   }
 

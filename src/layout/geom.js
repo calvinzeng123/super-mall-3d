@@ -32,13 +32,16 @@ export function pointInRect(p, r, eps = 0) {
 }
 
 /** 射线法判断点是否在多边形内 */
+// 建布局时要问几百万次：不解构（数组解构走迭代器，慢几倍），上一条边的终点直接留给下一条边用。算式和顺序不变，结果逐位一样
 export function pointInPoly(p, poly) {
-  const [x, z] = p;
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, zi] = poly[i];
-    const [xj, zj] = poly[j];
+  const x = p[0], z = p[1], n = poly.length;
+  if (!n) return false;
+  let inside = false, q = poly[n - 1], xj = q[0], zj = q[1];
+  for (let i = 0; i < n; i++) {
+    q = poly[i];
+    const xi = q[0], zi = q[1];
     if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    xj = xi; zj = zi;
   }
   return inside;
 }
@@ -270,6 +273,11 @@ export function distToPolyEdge(p, poly) {
 
 /** 凸多边形分离轴判定：内部交叠超过 eps 才算重叠（相接不算） */
 export function convexOverlap(a, b, eps = 0.02) {
+  // 包围盒都没碰上的（绝大多数）先排除，不做分离轴
+  let ax0 = Infinity, ax1 = -Infinity, az0 = Infinity, az1 = -Infinity, bx0 = Infinity, bx1 = -Infinity, bz0 = Infinity, bz1 = -Infinity;
+  for (let i = 0; i < a.length; i++) { const x = a[i][0], z = a[i][1]; if (x < ax0) ax0 = x; if (x > ax1) ax1 = x; if (z < az0) az0 = z; if (z > az1) az1 = z; }
+  for (let i = 0; i < b.length; i++) { const x = b[i][0], z = b[i][1]; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (z < bz0) bz0 = z; if (z > bz1) bz1 = z; }
+  if (eps >= 0 && (ax1 < bx0 || bx1 < ax0 || az1 < bz0 || bz1 < az0)) return false;
   for (const poly of [a, b]) {
     for (let i = 0; i < poly.length; i++) {
       const p0 = poly[i], p1 = poly[(i + 1) % poly.length];
@@ -278,8 +286,8 @@ export function convexOverlap(a, b, eps = 0.02) {
       if (len < 1e-9) continue;
       nx /= len; nz /= len;
       let amin = Infinity, amax = -Infinity, bmin = Infinity, bmax = -Infinity;
-      for (const [x, z] of a) { const d = x * nx + z * nz; if (d < amin) amin = d; if (d > amax) amax = d; }
-      for (const [x, z] of b) { const d = x * nx + z * nz; if (d < bmin) bmin = d; if (d > bmax) bmax = d; }
+      for (let k = 0; k < a.length; k++) { const d = a[k][0] * nx + a[k][1] * nz; if (d < amin) amin = d; if (d > amax) amax = d; }
+      for (let k = 0; k < b.length; k++) { const d = b[k][0] * nx + b[k][1] * nz; if (d < bmin) bmin = d; if (d > bmax) bmax = d; }
       if (amax <= bmin + eps || bmax <= amin + eps) return false;
     }
   }

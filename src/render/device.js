@@ -113,6 +113,13 @@ export function memoryProfileFor(tier, { mobile = MOBILE, lost = lostCount(), ra
   return name;
 }
 
+/** 零点突围 / 丧尸围城上次存的画质（原游戏自己的设置：低 / 中 / 高 / 极致）；没存过是 'auto' */
+export function savedGameTier(storage = globalThis.localStorage) {
+  try { return { low: 'low', medium: 'balanced', high: 'high', ultra: 'ultra' }[JSON.parse(storage?.getItem('saltline.settings.v1') || '{}').quality] || 'auto'; } catch { return 'auto'; }
+}
+/** 还没进游戏时先估一下会用哪个内存档位（提前下载哪几个包用；估错了只是白下一个包） */
+export const expectedGameProfile = (storage = globalThis.localStorage) => memoryProfileFor(savedGameTier(storage), { lost: lostCount() + bootCrashes(storage) });
+
 /** 当前的内存档位（对象本身会被 configureMemory 换掉，用的时候现取 MEM.xxx，别在模块顶层存下来） */
 export let MEM = MEMORY_PROFILES[memoryProfileFor('auto')];
 /** 程序化贴图（招牌图集、地面材质、导向牌）的缩放 */
